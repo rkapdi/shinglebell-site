@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Talk to our AI receptionist · Shinglebell demo</title>
+<meta name="description" content="Try Shinglebell's AI receptionist for roofing companies in your browser, in English or Spanish. It answers as a made-up Tampa roofer.">
+<!-- Kept out of search results until the demo line's test calls pass. -->
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f2eee4">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&family=DM+Mono:wght@400;500&family=Hanken+Grotesk:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  .demo { padding: 40px 0 64px; }
+  .demo h1 { font-size: clamp(2.6rem, 10vw, 4.8rem); }
+  .grid { display: grid; gap: 28px; margin-top: 28px; }
+  @media (min-width: 900px) { .grid { grid-template-columns: 1.1fr 0.9fr; align-items: start; } }
+  .phone { background: var(--asphalt); color: var(--paper); border: 2px solid var(--ink); box-shadow: 6px 6px 0 var(--ink); padding: 22px; }
+  .phone .langs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .phone .btn { width: 100%; }
+  .phone .btn.alt { background: var(--paper); color: var(--ink); }
+  .live { display: none; text-align: center; padding: 8px 0 4px; }
+  .phone.on .live { display: block; }
+  .phone.on .langs { display: none; }
+  .orb { width: 132px; height: 132px; margin: 6px auto 14px; border-radius: 50%; position: relative;
+    background: radial-gradient(circle at 40% 35%, #ff8a4c, var(--hivis) 55%, #b83300); box-shadow: 0 0 0 0 rgba(255, 74, 0, 0.5); transition: transform 0.25s; }
+  .orb::after { content: ""; position: absolute; inset: -14px; border-radius: 50%; border: 2px solid rgba(255, 74, 0, 0.35); opacity: 0; }
+  .phone.talking .orb { transform: scale(1.06); animation: pulse 1.1s ease-out infinite; }
+  .phone.talking .orb::after { animation: ring 1.1s ease-out infinite; }
+  .phone.connecting .orb { animation: breathe 1.6s ease-in-out infinite; opacity: 0.75; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 74, 0, 0.55); } 100% { box-shadow: 0 0 0 26px rgba(255, 74, 0, 0); } }
+  @keyframes ring { 0% { opacity: 0.9; transform: scale(0.9); } 100% { opacity: 0; transform: scale(1.25); } }
+  @keyframes breathe { 0%, 100% { transform: scale(0.94); } 50% { transform: scale(1.02); } }
+  @media (prefers-reduced-motion: reduce) { .orb, .orb::after { animation: none !important; } }
+  .status { font-family: var(--mono); font-size: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: #cfc8b6; min-height: 1.4em; }
+  .timer { font-family: var(--display); font-size: 40px; font-weight: 900; letter-spacing: 0.04em; margin: 2px 0 14px; }
+  .controls { display: flex; gap: 12px; justify-content: center; }
+  .controls button { font: 600 15px var(--body); padding: 10px 18px; border: 2px solid var(--paper); background: transparent; color: var(--paper); cursor: pointer; }
+  .controls .end { background: #e5372b; border-color: #e5372b; }
+  .note { margin-top: 16px; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; color: #cfc8b6; }
+  .note a { color: var(--paper); }
+  .err { margin-top: 12px; padding: 10px 12px; background: #3a1d17; border-left: 4px solid #e5372b; font-size: 14.5px; }
+  .tries { background: var(--chalk); border: 2px solid var(--ink); padding: 20px 22px; }
+  .tries h2 { font-size: 28px; margin-bottom: 10px; }
+  .tries ol { margin: 0; padding-left: 1.2em; }
+  .tries li { margin: 8px 0; }
+  .tries q { font-weight: 600; }
+  .call-line { margin-top: 18px; font-size: 1.05rem; }
+  .call-line a { font-weight: 700; }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="wrap">
+    <a class="mark" href="../"><i aria-hidden="true"></i><span>Shinglebell</span></a>
+    <a class="btn small" href="../#book">Free check</a>
+  </div>
+</div>
+
+<main class="demo">
+  <div class="wrap">
+    <span class="tag">Live demo</span>
+    <h1>Talk to the AI receptionist</h1>
+    <p class="lede"><strong>It answers as Harbor Oak Roofing, a made-up roofer in Tampa.</strong> Tell it about a leak, ask for an inspection, ask what a roof costs, or try to trip it up. It speaks English and Spanish.</p>
+
+    <div class="grid">
+      <section class="phone" id="phone" aria-label="Browser call">
+        <div class="langs">
+          <button class="btn" type="button" data-lang="en">Talk in English</button>
+          <button class="btn alt" type="button" data-lang="es" lang="es">Hablar en español</button>
+        </div>
+        <div class="live" aria-live="polite">
+          <div class="orb" aria-hidden="true"></div>
+          <div class="status" id="status">Connecting…</div>
+          <div class="timer" id="timer">0:00</div>
+          <div class="controls">
+            <button type="button" id="mute">Mute</button>
+            <button type="button" class="end" id="end">Hang up</button>
+          </div>
+        </div>
+        <div class="err" id="err" hidden role="alert"></div>
+        <p class="note">Uses your microphone. Calls are recorded and end after 5 minutes. This is a demo: bookings go on a demo calendar and nobody will come out, so please don't share real personal details. <a href="../privacy.html">Privacy</a></p>
+      </section>
+
+      <aside class="tries">
+        <h2>Things to try</h2>
+        <ol>
+          <li><q>There's a water stain on my ceiling after last night's storm.</q></li>
+          <li><q>Water is dripping into my kitchen right now!</q> (watch it treat this as urgent)</li>
+          <li><q>Can someone come out Saturday morning?</q> (it books a real slot on a demo calendar)</li>
+          <li><q>How much does a new roof cost?</q></li>
+          <li>Switch to Spanish halfway through. <span lang="es">O empiece en español.</span></li>
+        </ol>
+        <p class="call-line">Prefer the phone? Call the demo line: <a href="tel:+18134219876">(813) 421-9876</a></p>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Shinglebell. AI employees for roofing companies.</span>
+    <a href="../privacy.html">Privacy</a>
+  </div>
+</footer>
+
+<script type="module" src="demo.js"></script>
+</body>
+</html>
