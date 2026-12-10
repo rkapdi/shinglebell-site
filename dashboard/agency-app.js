@@ -16,8 +16,12 @@ const state = { api: null, agencyId: null, data: null, cache: {} };
 
 // ---------- talking to the console ----------
 
-function liveApi(cfg, session) {
+// Asks Supabase for the session on every call: sign-in tokens last an hour, and getSession()
+// renews an expired one. Holding the token from page load made every action fail after an hour.
+function liveApi(cfg, sb) {
   return async (action, extra = {}) => {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) { location.reload(); throw new Error("Signed out. Sign in again."); }
     const res = await fetch(`${cfg.supabaseUrl}/functions/v1/agency-console`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${session.access_token}`, apikey: cfg.supabaseAnonKey },
@@ -410,7 +414,7 @@ async function live() {
   }
   show("sign-out");
   $("sign-out").onclick = async () => { await sb.auth.signOut(); location.reload(); };
-  const api = liveApi(cfg, session);
+  const api = liveApi(cfg, sb);
   const me = await api("me");
   if (!me.agencies.length) throw new Error("Your login isn't part of an agency. Ask Shinglebell to add it.");
   await start(api, me.agencies);
