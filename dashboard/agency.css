@@ -33,7 +33,9 @@ a.item:hover .item-title { text-decoration: underline; }
 .check.done i { background: var(--good-on-dark); border-color: var(--good-on-dark); }
 .check small { display: block; color: var(--a-text); font-size: 13px; }
 
-.paste { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--raised); }
+/* The paste list sits in the narrow side column: the label gets its own line, then the value and its Copy button. */
+.paste { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--raised); }
+.paste .label { grid-column: 1 / -1; }
 .paste code { font-size: 12px; word-break: break-all; color: var(--cream); background: var(--raised); padding: 6px 8px; border-radius: 2px; }
 .paste .label { font-size: 13px; }
 .paste .label small { display: block; color: var(--a-text); }
