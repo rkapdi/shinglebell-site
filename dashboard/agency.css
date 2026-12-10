@@ -47,3 +47,5 @@ a.item:hover .item-title { text-decoration: underline; }
   .paste, .audit-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 .after-head { margin-top: 28px; }
+a.b { display: inline-flex; align-items: center; text-decoration: none; }
+.form h3.full { margin: 14px 0 0; }

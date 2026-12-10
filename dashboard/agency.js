@@ -35,9 +35,11 @@ export function checklist(client) {
   const cal = h.calendar_provider === "ghl" ? "GoHighLevel calendar" : "Cal.com";
   return [
     { key: "retell", label: "Retell key works", done: h.retell_key === "ok",
-      hint: h.retell_key === "rejected" ? "Retell refused the key: replace it under Connections." : h.retell_key === "missing" ? "Pick a connected Retell workspace for this client." : h.retell_key === "not_checked" ? "Press Check under Connections." : "" },
+      hint: h.retell_key === "rejected" ? "Retell refused the key: replace it under Connections." : h.retell_key === "missing" ? "Under Details, pick this client's Retell workspace (add your key under Connections first)." : h.retell_key === "not_checked" ? "Press Check under Connections." : "" },
     { key: "agents", label: "Receptionist agent linked", done: Boolean(a.receptionist), hint: a.receptionist ? "" : "Under Agents and numbers, pick the receptionist." },
     { key: "ghl", label: "GoHighLevel sub-account linked", done: Boolean(h.ghl_location), hint: h.ghl_location ? "" : "Under GoHighLevel, pick the client's sub-account or paste its token." },
+    { key: "links", label: "Office alert and booking links added", done: Boolean(client.alert_webhook_url && client.ghl_booking_webhook_url),
+      hint: client.alert_webhook_url && client.ghl_booking_webhook_url ? "" : "Under Details, paste the two links from the client's GoHighLevel workflows." },
     { key: "calendar", label: `${cal} connected`, done: h.calendar === "connected", hint: h.calendar === "connected" ? "" : "Under Calendar, finish the booking setup." },
     { key: "pasted", label: "URLs pasted into Retell, GoHighLevel and forms", done: Boolean(h.last_event_at), hint: h.last_event_at ? "" : "Copy each line below into the place it names. This ticks itself when the first call or event arrives." },
   ];

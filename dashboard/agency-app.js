@@ -112,6 +112,19 @@ function renderConnections() {
 
 // ---------- clients ----------
 
+// Until the agency's own Retell and GoHighLevel are connected, the Clients page says so first.
+function startHere() {
+  const d = state.data;
+  const retell = d.workspaces.some((w) => w.connected);
+  const ghl = d.ghl.connections.some((g) => g.status === "active");
+  if (retell && ghl) return "";
+  const step = (done, text) => `<div class="check${done ? " done" : ""}"><i></i><div>${text}</div></div>`;
+  return `<section class="panel"><div class="panel-head"><h2 class="panel-title">Start here</h2></div>
+    <p class="fine">Connect your own accounts once. Every client you add uses them.</p>
+    ${step(retell, "Add your Retell key")}${step(ghl, d.ghl.oauth_available ? "Connect GoHighLevel" : "GoHighLevel (paste a token on each client's page)")}
+    <div class="row-actions"><a class="b primary" href="#/connections">Go to Connections</a></div></section>`;
+}
+
 function renderClients() {
   const d = state.data;
   const rows = d.clients.map((c) => {
@@ -122,6 +135,7 @@ function renderClients() {
   }).join("");
   $("view").innerHTML = `<h1 class="headline">Clients</h1><p class="sub">Each client's setup, step by step. Go-live dates are set with Shinglebell.</p>
     <div class="after-head">
+    ${startHere()}
     <section class="panel"><div class="panel-head"><h2 class="panel-title">Your clients</h2><span class="meta">${d.clients.length}</span></div>
       ${rows || `<p class="empty">No clients yet. Add the first one below.</p>`}</section>
     <section class="panel"><div class="panel-head"><h2 class="panel-title">Add a client</h2></div>${roNote()}${clientForm(null)}</section></div>`;
@@ -131,16 +145,32 @@ function clientForm(c) {
   const d = state.data;
   const tz = c?.timezone || "America/New_York";
   const tzs = TIMEZONES.some(([z]) => z === tz) ? TIMEZONES : [[tz, tz], ...TIMEZONES];
-  return `<form class="form" data-form="client"${c ? ` data-id="${esc(c.id)}"` : ""}>
+  const basics = `
     <label>Company name<input name="name" value="${esc(c?.name)}" maxlength="80" required${disabled()}></label>
     <label>Trade<select name="trade"${disabled()}>${opt("hvac", "HVAC", c?.trade === "hvac" || !c)}${opt("roofing", "Roofing", c?.trade === "roofing")}</select></label>
     <label>Time zone<select name="timezone"${disabled()}>${tzs.map(([z, n]) => opt(z, n, z === tz)).join("")}</select></label>
-    <label>Office phone (texts go here)<input name="office_sms_number" value="${esc(c?.office_sms_number)}" inputmode="tel"${disabled()}></label>
-    <label class="full">Office alert URL (a GoHighLevel inbound webhook that emails or notifies the office)<input name="alert_webhook_url" value="${esc(c?.alert_webhook_url)}" placeholder="https://"${disabled()}></label>
-    <label class="full">Booking URL (SB 04 Booking received inbound webhook)<input name="ghl_booking_webhook_url" value="${esc(c?.ghl_booking_webhook_url)}" placeholder="https://"${disabled()}></label>
-    <label>Retell workspace<select name="retell_workspace_id"${disabled()}>${opt("", "Not yet", !c?.retell_workspace_id)}${d.workspaces.map((w) => opt(w.id, w.name, w.id === c?.retell_workspace_id)).join("")}</select></label>
-    <label>Name in office texts (blank = your brand)<input name="alert_label" value="${esc(c?.alert_label)}" maxlength="40"${disabled()}></label>
-    <div class="row-actions full"><button class="primary" type="submit"${disabled()}>${c ? "Save changes" : "Add client"}</button></div>
+    <label>Office phone (texts go here)<input name="office_sms_number" value="${esc(c?.office_sms_number)}" inputmode="tel"${disabled()}></label>`;
+  // A new client needs only the basics; everything that comes from Retell or GoHighLevel is set
+  // on the client's own page, once it exists.
+  if (!c) {
+    return `<form class="form" data-form="client">${basics}
+      <p class="fine full">Next you'll pick its Retell workspace, link its GoHighLevel sub-account and set up booking, step by step.</p>
+      <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Add client</button></div>
+    </form>`;
+  }
+  const connected = d.workspaces.filter((w) => w.connected || w.id === c.retell_workspace_id);
+  return `<form class="form" data-form="client" data-id="${esc(c.id)}">${basics}
+    <h3 class="full">Retell</h3>
+    ${connected.length
+      ? `<label>Retell workspace<select name="retell_workspace_id"${disabled()}>${opt("", "Not yet", !c.retell_workspace_id)}${connected.map((w) => opt(w.id, w.name, w.id === c.retell_workspace_id)).join("")}</select></label>
+         <p class="fine">The Retell account this client's agents live in. Then pick the agents under Agents and numbers.</p>`
+      : `<input type="hidden" name="retell_workspace_id" value=""><p class="fine full">No Retell workspace connected yet. Add your Retell key under <a href="#/connections">Connections</a> first.</p>`}
+    <h3 class="full">Office alerts and booking updates</h3>
+    <p class="fine full">Fill these in after the Shinglebell snapshot is installed in this client's GoHighLevel sub-account. In GoHighLevel, open each workflow named below, click its Inbound Webhook trigger and copy the URL it shows.</p>
+    <label class="full">Office alert link: from the workflow "SB 02 Office alert". Messages and leads for the office go here.<input name="alert_webhook_url" value="${esc(c.alert_webhook_url)}" placeholder="https://"${disabled()}></label>
+    <label class="full">Booking link: from the workflow "SB 04 Booking received". Bookings, moves, cancellations and call summaries go here.<input name="ghl_booking_webhook_url" value="${esc(c.ghl_booking_webhook_url)}" placeholder="https://"${disabled()}></label>
+    <label>Name in office texts<input name="alert_label" value="${esc(c.alert_label)}" maxlength="40" placeholder="Blank uses your agency's brand"${disabled()}></label>
+    <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Save changes</button></div>
   </form>`;
 }
 
