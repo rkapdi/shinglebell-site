@@ -340,6 +340,7 @@ document.addEventListener("click", async (ev) => {
   if (a === "load-locs") {
     const conn = b.closest("form").querySelector('[name="connection_id"]').value;
     const r = await act(() => state.api("ghl.locations", { connection_id: conn }));
+    if (r && !r.locations.length) { notice("No sub-accounts have Shinglebell System installed yet. In GoHighLevel, install the app on this client's sub-account (App Marketplace > Shinglebell System > Install), then load again.", "bad"); return; }
     if (r) { state.cache[`locs:${id}`] = r.locations; draw(); }
     return;
   }
