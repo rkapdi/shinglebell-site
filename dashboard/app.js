@@ -160,7 +160,10 @@ function renderOverview(data, month) {
     <div class="cell"><div class="cell-label">Missed</div><div class="cell-value ${m.callsMissed ? "bad" : "good"}">${m.callsMissed}</div></div>
     <div class="cell"><div class="cell-label">Sent to you</div><div class="cell-value">${m.callsTransferred}</div></div>
     <div class="cell"><div class="cell-label">Leads</div><div class="cell-value">${m.leadsReceived}</div></div>
-    <div class="cell"><div class="cell-label">First call</div><div class="cell-value hot">${esc(speed(m.medianSecondsToFirstCall).toUpperCase().replace(" S", " SEC"))}</div></div>
+    ${m.medianSecondsToFirstCall === null
+      // A dash keeps the tile's big number short; the reason goes underneath, like the other tiles.
+      ? `<div class="cell"><div class="cell-label">First call</div><div class="cell-value">—</div><div class="cell-sub">No leads yet</div></div>`
+      : `<div class="cell"><div class="cell-label">First call</div><div class="cell-value hot">${esc(speed(m.medianSecondsToFirstCall).toUpperCase().replace(" S", " SEC"))}</div></div>`}
   </div>`;
   const pipe = `<div class="strip three" role="group" aria-label="Pipeline">
     <div class="cell"><div class="cell-label">Inspections booked</div><div class="cell-value">${m.inspectionsBooked}</div><div class="cell-sub">${m.inspectionsStillBooked} still on the calendar · ${m.inspectionsRecovered} recovered</div></div>
