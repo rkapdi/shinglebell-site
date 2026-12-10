@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agency · Shinglebell</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- Keys are typed on this page: only our own scripts, Supabase's client from jsDelivr, and calls to Supabase. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co https://cdn.jsdelivr.net; img-src 'self' data:; base-uri 'none'; form-action 'self'">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders:wght@700..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Hanken+Grotesk:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="console.css">
+<link rel="stylesheet" href="agency.css">
+</head>
+<body class="pre">
+<div id="example-banner" class="banner" hidden>Example data: nothing here is connected.</div>
+
+<div class="shell">
+  <aside class="side">
+    <div class="side-top">
+      <a class="brand" href="#/clients" aria-label="Shinglebell, agency">
+        <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true"><path d="M11 1 21 11v6L11 7 1 17v-6z" fill="currentColor"/></svg>
+        <span>Shinglebell</span>
+      </a>
+      <div class="account">
+        <div id="agency-name" class="account-name"></div>
+        <select id="agency-switch" class="client-switch" aria-label="Agency" hidden></select>
+        <div id="role-badge" class="demo-badge" hidden></div>
+      </div>
+      <nav class="nav" aria-label="Agency">
+        <a href="#/clients" data-nav="clients"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17v-1a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v1M10 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>Clients</a>
+        <a href="#/connections" data-nav="connections"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 12l4-4M7 9 5 11a3 3 0 0 0 4 4l2-2M13 11l2-2a3 3 0 0 0-4-4L9 7"/></svg>Connections</a>
+        <a href="#/audit" data-nav="audit"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h7l3 3V17a.5.5 0 0 1-.5.5h-9.5a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM8 9h5M8 12h5"/></svg>Change log</a>
+        <a id="dashboard-link" href="index.html"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 9.5 10 4l7 5.5V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>Client dashboards</a>
+      </nav>
+    </div>
+    <div class="side-bottom">
+      <button id="sign-out" class="side-link" type="button" hidden>Sign out</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section id="signin" class="gate" hidden>
+      <h1>Agency console</h1>
+      <p>Enter the email address Shinglebell invited. We'll send a sign-in link.</p>
+      <form id="signin-form">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="email" required>
+        <button class="btn" type="submit">Send the link</button>
+      </form>
+      <p id="signin-msg" class="fine" role="status"></p>
+    </section>
+    <section id="setup" class="gate" hidden>
+      <h1>Not connected yet</h1>
+      <p>This page has no database settings. Fill in <code>dashboard/config.js</code>, or open it with <code>?example=1</code>.</p>
+    </section>
+    <div id="app" hidden>
+      <p id="notice" class="notice" role="status" hidden></p>
+      <div id="view"></div>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
+  </main>
+</div>
+
+<script src="config.js"></script>
+<script type="module" src="agency-app.js"></script>
+</body>
+</html>

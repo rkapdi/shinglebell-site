@@ -1,0 +1,82 @@
+{
+  "title": "A call at 12:14 PM while the roofer is on a roof",
+  "about": "Product layer of the 'on-the-roof' ad (video/narrative/spots/on-the-roof.json, shots 6 and 7). Midday on an example Wednesday: the roofer is on a roof, a homeowner calls about a stain on the garage ceiling, the receptionist picks up (live-call card), the call page plays a condensed cut of the call at real speed, and the calendar shows the booking for Friday 8-10 AM, marked recovered. The call is the same real test call storm-night uses (Retell demo line, 2026-11-25, call_364c309ad821eadd5201ec7a85d, caller played by the owner), moved to 12:14 PM on the example day. The real call was made on a Wednesday and booked that Friday, so the day pinned here is a Wednesday: the Friday 8-10 AM on the calendar is the one heard. The cut starts when the live-call card appears (the greeting is the pickup) and keeps the same whole lines as storm-night, at real speed; video/scripts/sound-on-the-roof.mjs cuts the recording from the same list. Guarantee wording, the month's figures (with 'Sent to you'), the pipeline dollars and the jobs panel are hidden. About 45 seconds.",
+  "weekday": "Wed",
+  "start": "12:13:58",
+  "move": {
+    "call:ex-maria": "12:14:04"
+  },
+  "hold": [
+    "call:ex-maria",
+    "booking:ex-b-maria"
+  ],
+  "steps": [
+    {
+      "at": 0,
+      "view": "overview"
+    },
+    {
+      "at": 1.0,
+      "clock": "12:14:04",
+      "live_call": {
+        "from": "+18135550147",
+        "town": "Brandon"
+      },
+      "tick": {
+        "to": "12:14:06",
+        "over": 2.0
+      },
+      "note": "Real call to our demo line, replayed on an example day · caller played by our team · condensed",
+      "transcript": {
+        "call": "ex-maria",
+        "edit": {
+          "keep": [
+            [0, 7.45],
+            [8.78, 18.45],
+            [56.45, 61.05],
+            [69.95, 71.35],
+            [90.99, 101.0],
+            [102.95, 104.7],
+            [106.35, 108.28]
+          ],
+          "gap": 0.45
+        }
+      }
+    },
+    {
+      "at": 3.0,
+      "live_call": null,
+      "release": [
+        "call:ex-maria",
+        "booking:ex-b-maria"
+      ],
+      "view": "calls/ex-maria"
+    },
+    {
+      "at": 3.15,
+      "scroll": ".transcript > :last-child"
+    },
+    {
+      "at": 37.6,
+      "transcript": null,
+      "view": "inspections"
+    },
+    {
+      "at": 38.4,
+      "scroll": "center:.agenda [data-uid=ex-b-maria]"
+    },
+    {
+      "at": 40.6,
+      "note": null
+    },
+    {
+      "at": 43.4,
+      "end": true
+    }
+  ],
+  "hide": [
+    "guarantee",
+    "figures",
+    "jobs"
+  ]
+}

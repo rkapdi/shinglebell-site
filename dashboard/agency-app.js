@@ -1,0 +1,401 @@
+// The Agency page: an agency's owner, admins and staff connect their own Retell workspace and
+// GoHighLevel, set up clients and copy what to paste where. Everything goes through the
+// agency-console edge function, which checks the person's role on every call. Keys and tokens
+// typed here are sent once, over HTTPS, and never come back: the page only ever shows the last 4
+// characters. ?example=1 shows made-up data with nothing connected.
+//
+// Views: #/clients, #/clients/<id>, #/connections, #/audit.
+
+import { auditText, checklist, connectResult, connectionLine, groupItems, lastSeen, readiness, TIMEZONES, workspaceStatus } from "./agency.js";
+
+const $ = (id) => document.getElementById(id);
+const show = (id, on = true) => { $(id).hidden = !on; };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const params = new URLSearchParams(location.search);
+const state = { api: null, agencyId: null, data: null, cache: {} };
+
+// ---------- talking to the console ----------
+
+function liveApi(cfg, session) {
+  return async (action, extra = {}) => {
+    const res = await fetch(`${cfg.supabaseUrl}/functions/v1/agency-console`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${session.access_token}`, apikey: cfg.supabaseAnonKey },
+      body: JSON.stringify({ action, agency_id: state.agencyId, ...extra }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `Something went wrong (${res.status}).`);
+    return body;
+  };
+}
+
+function notice(text, tone = "") {
+  const n = $("notice");
+  n.textContent = text;
+  n.className = `notice ${tone}`;
+  n.hidden = !text;
+  if (text) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+async function act(fn, ok) {
+  try {
+    const r = await fn();
+    if (ok) notice(typeof ok === "function" ? ok(r) : ok, "good");
+    return r;
+  } catch (err) {
+    notice(err.message || String(err), "bad");
+    return null;
+  }
+}
+
+async function reload() {
+  state.data = await state.api("overview");
+  state.cache = {};
+  $("agency-name").textContent = state.data.agency.name;
+  const rb = $("role-badge");
+  rb.textContent = state.data.can_edit ? state.data.agency.role : "staff · read only";
+  rb.hidden = false;
+  draw();
+}
+
+// ---------- pieces ----------
+
+const disabled = () => (state.data.can_edit ? "" : " disabled");
+const roNote = () => (state.data.can_edit ? "" : `<p class="fine">You can look but not change things here. Ask your agency's owner or an admin.</p>`);
+const opt = (value, label, selected) => `<option value="${esc(value)}"${selected ? " selected" : ""}>${esc(label)}</option>`;
+
+// ---------- connections ----------
+
+function renderConnections() {
+  const d = state.data;
+  const ws = d.workspaces.map((w) => {
+    const s = workspaceStatus(w);
+    return `<div class="item"><div><div class="item-title">${esc(w.name)}</div><div class="item-sub ${s.tone}">${esc(s.text)}</div>
+      ${w.key_set_by ? `<div class="item-sub">Key set by ${esc(w.key_set_by)}</div>` : ""}
+      <form class="form" data-form="replace" data-id="${esc(w.id)}" hidden autocomplete="off">
+        <label class="full">New Retell API key (the one with the webhook badge)<input name="api_key" type="password" autocomplete="new-password" spellcheck="false" required></label>
+        <div class="row-actions full"><button class="primary" type="submit">Check and save</button><button type="button" data-act="cancel-replace">Cancel</button></div>
+      </form></div>
+      <div class="row-actions">
+        <button type="button" data-act="check-ws" data-id="${esc(w.id)}"${w.connected ? "" : " disabled"}>Check</button>
+        <button type="button" data-act="replace-ws" data-id="${esc(w.id)}"${disabled()}>${w.connected ? "Replace key" : "Add key"}</button>
+        ${w.connected ? `<button type="button" class="danger" data-act="disconnect-ws" data-id="${esc(w.id)}" data-name="${esc(w.name)}"${disabled()}>Disconnect</button>` : ""}
+      </div></div>`;
+  }).join("");
+  const g = d.ghl;
+  const conns = g.connections.filter((c) => !c.parent_id).map((c) => {
+    const s = connectionLine(c);
+    return `<div class="item"><div><div class="item-title">${esc(c.user_type === "Company" ? "Agency-wide" : c.location_name || c.location_id)}</div><div class="item-sub ${s.tone}">${esc(s.text)}</div></div>
+      <div class="row-actions">${c.status !== "revoked" ? `<button type="button" class="danger" data-act="disconnect-ghl" data-id="${esc(c.id)}"${disabled()}>Disconnect</button>` : ""}</div></div>`;
+  }).join("");
+  $("view").innerHTML = `<h1 class="headline">Connections</h1>
+    <p class="sub">Your own Retell and GoHighLevel accounts. Keys go straight into an encrypted vault; after saving, this page only ever shows the last 4 characters.</p>
+    <div class="after-head">
+    <section class="panel"><div class="panel-head"><h2 class="panel-title">Retell</h2><span class="meta">${d.workspaces.length} workspace${d.workspaces.length === 1 ? "" : "s"}</span></div>
+      ${roNote()}${ws || `<p class="empty">No Retell workspace connected yet.</p>`}
+      <h3>Connect a Retell workspace</h3>
+      <p class="fine">In Retell, open Settings > API Keys and copy the key marked with the webhook badge. Retell's limit on calls at once is per workspace: one workspace per client is safest.</p>
+      <form class="form" data-form="add-ws" autocomplete="off">
+        <label>Name (for you)<input name="name" maxlength="60" placeholder="e.g. Frosty Air" required${disabled()}></label>
+        <label>Retell API key<input name="api_key" type="password" autocomplete="new-password" spellcheck="false" required${disabled()}></label>
+        <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Check and save</button></div>
+      </form>
+    </section>
+    <section class="panel"><div class="panel-head"><h2 class="panel-title">GoHighLevel</h2></div>
+      ${g.oauth_available
+        ? `<p class="fine">Connect once for your whole agency (or one sub-account at a time). GoHighLevel asks you to sign in and pick where to install the Shinglebell app. Then link each client to its sub-account on the client's page.</p>
+           <div class="row-actions"><button class="primary" type="button" data-act="connect-ghl"${disabled()}>Connect GoHighLevel</button></div>`
+        : `<p class="fine">Connect GoHighLevel isn't switched on yet. On each client's page, paste that sub-account's Private Integration token instead.</p>`}
+      ${conns}
+    </section></div>`;
+}
+
+// ---------- clients ----------
+
+function renderClients() {
+  const d = state.data;
+  const rows = d.clients.map((c) => {
+    const r = readiness(c);
+    return `<a class="item" href="#/clients/${esc(c.id)}"><div><div class="item-title">${esc(c.name)}${c.is_demo ? " (demo)" : ""}</div>
+      <div class="item-sub">${esc(c.trade === "hvac" ? "HVAC" : "Roofing")} · ${esc(lastSeen(c))}${c.go_live_at ? " · live" : ""}</div></div>
+      <span class="tag ${r.tone === "good" ? "solid" : r.tone === "bad" ? "bad" : "hot"}">${esc(r.text)}</span></a>`;
+  }).join("");
+  $("view").innerHTML = `<h1 class="headline">Clients</h1><p class="sub">Each client's setup, step by step. Go-live dates are set with Shinglebell.</p>
+    <div class="after-head">
+    <section class="panel"><div class="panel-head"><h2 class="panel-title">Your clients</h2><span class="meta">${d.clients.length}</span></div>
+      ${rows || `<p class="empty">No clients yet. Add the first one below.</p>`}</section>
+    <section class="panel"><div class="panel-head"><h2 class="panel-title">Add a client</h2></div>${roNote()}${clientForm(null)}</section></div>`;
+}
+
+function clientForm(c) {
+  const d = state.data;
+  const tz = c?.timezone || "America/New_York";
+  const tzs = TIMEZONES.some(([z]) => z === tz) ? TIMEZONES : [[tz, tz], ...TIMEZONES];
+  return `<form class="form" data-form="client"${c ? ` data-id="${esc(c.id)}"` : ""}>
+    <label>Company name<input name="name" value="${esc(c?.name)}" maxlength="80" required${disabled()}></label>
+    <label>Trade<select name="trade"${disabled()}>${opt("hvac", "HVAC", c?.trade === "hvac" || !c)}${opt("roofing", "Roofing", c?.trade === "roofing")}</select></label>
+    <label>Time zone<select name="timezone"${disabled()}>${tzs.map(([z, n]) => opt(z, n, z === tz)).join("")}</select></label>
+    <label>Office phone (texts go here)<input name="office_sms_number" value="${esc(c?.office_sms_number)}" inputmode="tel"${disabled()}></label>
+    <label class="full">Office alert URL (a GoHighLevel inbound webhook that emails or notifies the office)<input name="alert_webhook_url" value="${esc(c?.alert_webhook_url)}" placeholder="https://"${disabled()}></label>
+    <label class="full">Booking URL (SB 04 Booking received inbound webhook)<input name="ghl_booking_webhook_url" value="${esc(c?.ghl_booking_webhook_url)}" placeholder="https://"${disabled()}></label>
+    <label>Retell workspace<select name="retell_workspace_id"${disabled()}>${opt("", "Not yet", !c?.retell_workspace_id)}${d.workspaces.map((w) => opt(w.id, w.name, w.id === c?.retell_workspace_id)).join("")}</select></label>
+    <label>Name in office texts (blank = your brand)<input name="alert_label" value="${esc(c?.alert_label)}" maxlength="40"${disabled()}></label>
+    <div class="row-actions full"><button class="primary" type="submit"${disabled()}>${c ? "Save changes" : "Add client"}</button></div>
+  </form>`;
+}
+
+function renderClient(id) {
+  const d = state.data;
+  const c = d.clients.find((x) => x.id === id);
+  if (!c) { $("view").innerHTML = `<a class="back" href="#/clients">← Clients</a><p class="empty">That client isn't one of yours.</p>`; return; }
+  const items = checklist(c).map((i) => `<div class="check${i.done ? " done" : ""}"><i></i><div>${esc(i.label)}${!i.done && i.hint ? `<small>${esc(i.hint)}</small>` : ""}</div></div>`).join("");
+  const res = state.cache[`res:${c.retell_workspace_id}`];
+  const agentSel = (name, label, current) => `<label>${esc(label)}<select name="${name}"${disabled()}>${opt("", "None", !current)}${
+    (res?.agents || (current ? [{ agent_id: current, agent_name: current }] : [])).map((a) => opt(a.agent_id, a.agent_name ? `${a.agent_name} (${a.agent_id})` : a.agent_id, a.agent_id === current)).join("")}</select></label>`;
+  const numSel = (name, label, current) => `<label>${esc(label)}<select name="${name}"${disabled()}>${opt("", "None", !current)}${
+    (res?.numbers || (current ? [{ phone_number: current }] : [])).map((n) => opt(n.phone_number, `${n.phone_number}${n.nickname ? ` · ${n.nickname}` : ""}`, n.phone_number === current)).join("")}</select></label>`;
+  const conns = d.ghl.connections.filter((g) => g.status === "active" && !g.parent_id);
+  const locs = state.cache[`locs:${c.id}`];
+  const cals = state.cache[`cals:${c.id}`];
+  const linked = d.ghl.connections.find((g) => g.id === c.ghl_connection_id);
+  const setup = state.cache[`setup:${c.id}`];
+  const paste = setup ? groupItems(setup.items).map((g) => `<div class="group-name">${esc(g.group)}</div>${g.items.map((i, n) => `<div class="paste">
+      <div class="label">${esc(i.label)}${i.note ? `<small>${esc(i.note)}</small>` : ""}</div><code>${esc(i.value)}</code>
+      ${i.value.startsWith("••••") ? "<span></span>" : `<button type="button" class="b" data-act="copy" data-value="${esc(i.value)}" aria-label="Copy ${esc(i.label)}">Copy</button>`}</div>`).join("")}`).join("") : `<p class="empty">Loading…</p>`;
+
+  $("view").innerHTML = `<a class="back" href="#/clients">← Clients</a>
+    <h1 class="headline">${esc(c.name)}</h1><p class="sub">${esc(lastSeen(c))}</p>
+    <div class="cols"><div class="stack">
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Details</h2></div>${roNote()}${clientForm(c)}</section>
+
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Agents and numbers</h2></div>
+        ${c.retell_workspace_id ? `<p class="fine">Pick the agents from this client's Retell workspace. Only agents in that workspace can be linked.</p>
+        <div class="row-actions"><button type="button" data-act="load-agents" data-ws="${esc(c.retell_workspace_id)}">${res ? "Reload from Retell" : "Load from Retell"}</button></div>
+        <form class="form" data-form="agents" data-id="${esc(c.id)}">
+          ${agentSel("receptionist_agent_id", "Receptionist", c.receptionist_agent_id)}${agentSel("setter_agent_id", "Speed-to-lead setter", c.outbound_agent_id)}
+          ${agentSel("followup_agent_id", "Estimate follow-up (only if approved)", c.followup_agent_id)}${agentSel("noshow_agent_id", "No-show rebooking (only if approved)", c.noshow_agent_id)}
+          ${numSel("inbound_number", "Number the client forwards to", c.inbound_number)}${numSel("outbound_number", "Number the setter calls from", c.outbound_from_number)}
+          <div class="row-actions full"><button class="primary" type="submit"${res ? disabled() : " disabled"}>Save agents and numbers</button></div>
+        </form>` : `<p class="fine">Pick this client's Retell workspace under Details first.</p>`}
+      </section>
+
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">GoHighLevel</h2><span class="meta">${c.ghl_location_id ? `sub-account ${esc(c.ghl_location_id)}` : "not linked"}</span></div>
+        ${linked ? `<p class="fine">Linked through Connect GoHighLevel (${esc(connectionLine(linked).text)}).</p>` : ""}
+        ${conns.length ? `<h3>Pick the sub-account</h3>
+          <form class="form" data-form="link" data-id="${esc(c.id)}">
+            <label>Connection<select name="connection_id"${disabled()}>${conns.map((g) => opt(g.id, g.user_type === "Company" ? "Agency-wide" : g.location_name || g.location_id, false)).join("")}</select></label>
+            <label>Sub-account<select name="location_id"${disabled()}>${(locs || []).map((l) => opt(l.id, `${l.name || l.id}${l.address ? ` · ${l.address}` : ""}`, l.id === c.ghl_location_id)).join("") || opt("", "Press Load sub-accounts", true)}</select></label>
+            <div class="row-actions full"><button type="button" data-act="load-locs" data-id="${esc(c.id)}">Load sub-accounts</button><button class="primary" type="submit"${locs ? disabled() : " disabled"}>Link</button></div>
+          </form>` : ""}
+        <h3>${conns.length ? "Or paste" : "Paste"} a Private Integration token</h3>
+        <p class="fine">In the sub-account: Settings > Private Integrations > Create, scopes: view calendars, edit calendar events, view and edit contacts. ${c.ghl_token_last4 ? `Token saved · ends in ${esc(c.ghl_token_last4)}.` : ""}</p>
+        <form class="form" data-form="pit" data-id="${esc(c.id)}" autocomplete="off">
+          <label>Location ID<input name="location_id" value="${esc(c.ghl_location_id)}" spellcheck="false" required${disabled()}></label>
+          <label>Token<input name="token" type="password" autocomplete="new-password" spellcheck="false" required${disabled()}></label>
+          <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Check and save</button>
+          ${c.ghl_token_last4 ? `<button type="button" class="danger" data-act="remove-pit" data-id="${esc(c.id)}"${disabled()}>Remove token</button>` : ""}</div>
+        </form>
+      </section>
+
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Calendar</h2><span class="meta">${c.calendar_provider === "ghl" ? "GoHighLevel" : "Cal.com"}</span></div>
+        <p class="fine">Bookings count from one calendar only. GoHighLevel needs the sub-account linked above.</p>
+        <form class="form" data-form="cal-ghl" data-id="${esc(c.id)}">
+          <label>GoHighLevel calendar<select name="ghl_calendar_id"${disabled()}>${(cals || (c.ghl_calendar_id ? [{ id: c.ghl_calendar_id, name: c.ghl_calendar_id }] : [])).map((k) => opt(k.id, k.name || k.id, k.id === c.ghl_calendar_id)).join("") || opt("", "Press Load calendars", true)}</select></label>
+          <label>Visit window, minutes<input name="appointment_minutes" type="number" min="15" max="600" value="${esc(c.ghl_appointment_minutes || 120)}"${disabled()}></label>
+          <div class="row-actions full"><button type="button" data-act="load-cals" data-id="${esc(c.id)}">Load calendars</button><button class="primary" type="submit"${disabled()}>Use GoHighLevel</button></div>
+        </form>
+        <form class="form" data-form="cal-calcom" data-id="${esc(c.id)}">
+          <label>Cal.com event type ID<input name="calcom_event_type_id" value="${esc(c.calcom_event_type_id)}" inputmode="numeric"${disabled()}></label>
+          <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Use Cal.com</button></div>
+        </form>
+      </section>
+    </div>
+    <div class="stack">
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Setup</h2><span class="meta">${esc(readiness(c).text)}</span></div>${items}</section>
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Paste these</h2></div>
+        <p class="fine">Each line goes where its heading says. Lines with a secret open only this client: don't post them anywhere public.</p>
+        ${paste}
+        <div class="row-actions">
+          <button type="button" data-act="rotate" data-which="form_key" data-id="${esc(c.id)}"${disabled()}>New form key</button>
+          <button type="button" data-act="rotate" data-which="ghl_secret" data-id="${esc(c.id)}"${disabled()}>New GoHighLevel secret</button>
+          <button type="button" data-act="rotate" data-which="calcom_secret" data-id="${esc(c.id)}"${disabled()}>New Cal.com secret</button>
+        </div>
+        <p class="fine">A new secret stops the old one at once: paste the new lines straight away.</p>
+      </section>
+    </div></div>`;
+  if (!setup) state.api("client.setup", { client_id: c.id }).then((s) => { state.cache[`setup:${c.id}`] = s; if (where().id === c.id) draw(); }).catch((e) => notice(e.message, "bad"));
+}
+
+// ---------- change log ----------
+
+async function renderAudit() {
+  $("view").innerHTML = `<h1 class="headline">Change log</h1><p class="sub">Who changed which connection or client setting, and when. Keys and secrets are never written here.</p><div id="audit" class="after-head"><p class="empty">Loading…</p></div>`;
+  const r = await act(() => state.api("audit.list", { limit: 200 }));
+  if (!r) return;
+  $("audit").innerHTML = `<section class="panel">${r.entries.map((e) => `<div class="audit-row"><span class="meta">${esc(new Date(e.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }))}</span>
+    <span>${esc(auditText(e))}</span><span class="who">${esc(e.actor_email || "")}</span></div>`).join("") || `<p class="empty">Nothing yet.</p>`}</section>`;
+}
+
+// ---------- router and events ----------
+
+function where() {
+  const [, view = "clients", id] = location.hash.replace(/^#/, "").split("/").map(decodeURIComponent);
+  return { v: ["clients", "connections", "audit"].includes(view) ? view : "clients", id };
+}
+
+function draw() {
+  if (!state.data) return;
+  const { v, id } = where();
+  document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === v));
+  if (v === "connections") renderConnections();
+  else if (v === "audit") renderAudit();
+  else if (id) renderClient(id);
+  else renderClients();
+}
+
+const formData = (form) => Object.fromEntries(new FormData(form).entries());
+
+document.addEventListener("submit", async (ev) => {
+  const form = ev.target.closest("form[data-form]");
+  if (!form || form.id === "signin-form") return;
+  ev.preventDefault();
+  const kind = form.dataset.form, id = form.dataset.id;
+  const f = formData(form);
+  // Key fields are cleared as soon as they're sent, whatever the answer.
+  const clearSecrets = () => form.querySelectorAll('input[type="password"]').forEach((i) => { i.value = ""; });
+  let r = null;
+  if (kind === "add-ws") { r = await act(() => state.api("workspace.save", { name: f.name, api_key: f.api_key }), (x) => `Connected. Retell shows ${x.agents} agent${x.agents === 1 ? "" : "s"} in this workspace.`); clearSecrets(); }
+  if (kind === "replace") { const w = state.data.workspaces.find((x) => x.id === id); r = await act(() => state.api("workspace.save", { workspace_id: id, name: w.name, api_key: f.api_key }), "Key replaced. The old key no longer works here."); clearSecrets(); }
+  if (kind === "client") {
+    r = await act(() => state.api("client.save", { ...f, client_id: id || undefined }), id ? "Saved." : "Client added.");
+    if (r && !id) { await reload(); location.hash = `#/clients/${r.client_id}`; return; }
+  }
+  if (kind === "agents") r = await act(() => state.api("client.agents", { client_id: id, ...f }), "Agents and numbers saved.");
+  if (kind === "link") r = await act(() => state.api("client.ghl_link", { client_id: id, ...f }), "Sub-account linked.");
+  if (kind === "pit") { r = await act(() => state.api("client.ghl_token", { client_id: id, location_id: f.location_id, token: f.token }), "Token checked and saved."); clearSecrets(); }
+  if (kind === "cal-ghl") r = await act(() => state.api("client.calendar", { client_id: id, provider: "ghl", ghl_calendar_id: f.ghl_calendar_id, appointment_minutes: Number(f.appointment_minutes) }), "Booking into GoHighLevel.");
+  if (kind === "cal-calcom") r = await act(() => state.api("client.calendar", { client_id: id, provider: "calcom", calcom_event_type_id: f.calcom_event_type_id }), "Booking from Cal.com. Paste the Cal.com lines on the right.");
+  if (r) await reload();
+});
+
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-act]");
+  if (!b) return;
+  const a = b.dataset.act, id = b.dataset.id;
+  if (a === "copy") {
+    await navigator.clipboard.writeText(b.dataset.value);
+    b.textContent = "Copied";
+    setTimeout(() => { b.textContent = "Copy"; }, 1500);
+    return;
+  }
+  if (a === "replace-ws") { document.querySelector(`form[data-form="replace"][data-id="${CSS.escape(id)}"]`).hidden = false; return; }
+  if (a === "cancel-replace") { b.closest("form").hidden = true; return; }
+  if (a === "check-ws") { if (await act(() => state.api("workspace.check", { workspace_id: id }), (x) => x.verify_status === "ok" ? "Retell accepts this key." : "Retell refused this key. Replace it.")) await reload(); return; }
+  if (a === "disconnect-ws") {
+    if (!confirm(`Disconnect ${b.dataset.name}? Calls for its clients will be refused until a key is added again.`)) return;
+    if (await act(() => state.api("workspace.disconnect", { workspace_id: id }), "Disconnected. The key was deleted.")) await reload();
+    return;
+  }
+  if (a === "connect-ghl") { const r = await act(() => state.api("ghl.connect_url")); if (r?.url) location.href = r.url; return; }
+  if (a === "disconnect-ghl") {
+    if (!confirm("Disconnect GoHighLevel? Clients linked through it stop booking until linked again (or a token is pasted). Also uninstall the Shinglebell app in GoHighLevel.")) return;
+    if (await act(() => state.api("ghl.disconnect", { connection_id: id }), "Disconnected. The tokens were deleted.")) await reload();
+    return;
+  }
+  if (a === "load-agents") { const r = await act(() => state.api("workspace.resources", { workspace_id: b.dataset.ws })); if (r) { state.cache[`res:${b.dataset.ws}`] = r; draw(); } return; }
+  if (a === "load-locs") {
+    const conn = b.closest("form").querySelector('[name="connection_id"]').value;
+    const r = await act(() => state.api("ghl.locations", { connection_id: conn }));
+    if (r) { state.cache[`locs:${id}`] = r.locations; draw(); }
+    return;
+  }
+  if (a === "load-cals") { const r = await act(() => state.api("client.ghl_calendars", { client_id: id })); if (r) { state.cache[`cals:${id}`] = r.calendars; draw(); } return; }
+  if (a === "remove-pit") { if (confirm("Remove this client's GoHighLevel token?") && await act(() => state.api("client.ghl_token_remove", { client_id: id }), "Token removed.")) await reload(); return; }
+  if (a === "rotate") {
+    if (!confirm("Make a new one? The old one stops working at once.")) return;
+    if (await act(() => state.api("client.rotate", { client_id: id, which: b.dataset.which }), "Done. Copy the new lines.")) { delete state.cache[`setup:${id}`]; await reload(); }
+  }
+});
+
+// ---------- example mode ----------
+
+function exampleApi() {
+  const now = Date.now();
+  const data = {
+    agency: { id: "ex", name: "Example HVAC Agency", role: "owner" }, can_edit: true,
+    workspaces: [{ id: "w1", name: "Frosty Air", connected: true, key_last4: "a1b2", verify_status: "ok", verified_at: new Date(now - 300000).toISOString(), key_set_by: "owner@example.com" }],
+    ghl: { oauth_available: true, connections: [{ id: "g1", user_type: "Company", company_id: "c1", status: "active", connected_at: new Date(now - 86400000).toISOString(), connected_by: "owner@example.com" }] },
+    clients: [
+      { id: "c1", name: "Frosty Air", trade: "hvac", timezone: "America/New_York", retell_workspace_id: "w1", calendar_provider: "ghl", ghl_location_id: "loc1", receptionist_agent_id: "agent_rec",
+        health: { retell_key: "ok", agents: { receptionist: true }, ghl_location: true, calendar: "connected", calendar_provider: "ghl", last_event_at: new Date(now - 3600000).toISOString() } },
+      { id: "c2", name: "Heat Co", trade: "hvac", timezone: "America/Chicago", retell_workspace_id: null, calendar_provider: "calcom", health: { retell_key: "missing", agents: {}, calendar: "incomplete", calendar_provider: "calcom" } },
+    ],
+  };
+  return async (action) => {
+    if (action === "overview") return data;
+    if (action === "client.setup") return { items: [
+      { group: "Retell", label: "Webhook URL (each agent: Agent > Webhook)", value: "https://example.supabase.co/functions/v1/events-webhook/retell", secret: false },
+      { group: "GoHighLevel custom values", label: "sb_ghl_secret", value: "example-not-a-real-secret", secret: true },
+    ] };
+    if (action === "audit.list") return { entries: [{ at: new Date(now - 300000).toISOString(), action: "retell_key.saved", target: "Frosty Air", actor_email: "owner@example.com" }] };
+    throw new Error("Example mode: nothing is saved.");
+  };
+}
+
+// ---------- start ----------
+
+async function start(api, agencies) {
+  state.api = api;
+  const pick = agencies.find((a) => a.agency_id === params.get("agency")) || agencies[0];
+  state.agencyId = pick.agency_id;
+  if (agencies.length > 1) {
+    const sw = $("agency-switch");
+    sw.innerHTML = agencies.map((a) => opt(a.agency_id, a.name, a.agency_id === pick.agency_id)).join("");
+    sw.onchange = () => { const q = new URLSearchParams(location.search); q.set("agency", sw.value); location.search = q.toString(); };
+    show("agency-switch");
+  }
+  document.body.classList.remove("pre");
+  show("app");
+  const result = connectResult(location.hash);
+  if (result) { history.replaceState(null, "", `${location.pathname}${location.search}#/connections`); notice(result.text, result.tone); }
+  await reload();
+  window.addEventListener("hashchange", () => { draw(); window.scrollTo(0, 0); });
+}
+
+async function live() {
+  const cfg = window.SHINGLEBELL_DASHBOARD || {};
+  if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) { show("setup"); return; }
+  const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+  const sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) {
+    show("signin");
+    $("signin-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const { error } = await sb.auth.signInWithOtp({ email: $("email").value.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.href.split("#")[0] } });
+      $("signin-msg").textContent = error ? "That email isn't set up yet. Ask Shinglebell to invite it." : "Check your email for the sign-in link.";
+    };
+    sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_IN") location.reload(); });
+    return;
+  }
+  show("sign-out");
+  $("sign-out").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  const api = liveApi(cfg, session);
+  const me = await api("me");
+  if (!me.agencies.length) throw new Error("Your login isn't part of an agency. Ask Shinglebell to add it.");
+  await start(api, me.agencies);
+}
+
+(async () => {
+  try {
+    if (params.get("example") === "1") {
+      show("example-banner"); document.body.classList.add("has-banner");
+      await start(exampleApi(), [{ agency_id: "ex", name: "Example HVAC Agency", role: "owner" }]);
+    } else {
+      await live();
+    }
+  } catch (err) {
+    $("error").textContent = err.message || String(err);
+    show("error");
+  }
+})();

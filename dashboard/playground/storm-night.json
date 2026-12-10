@@ -1,0 +1,102 @@
+{
+  "title": "A storm call at 2:07 AM",
+  "about": "The office is closed. A homeowner calls about a stain on the garage ceiling after the storm; the receptionist answers, books Friday 8-10 AM, and the dashboard updates: night log, the call, the calendar. The call is a real test call to the Retell demo line (2026-11-25, call_364c309ad821eadd5201ec7a85d, caller played by the owner), replayed at 2:07 AM on the example night. The live card fast-forwards the call; the call page then plays a condensed cut of it at real speed (transcript.edit), and video/scripts/sound.mjs cuts the recording from the same list. Guarantee wording is hidden (ads may only quote it word for word). The goodbyes play over the calendar. About 50 seconds.",
+  "start": "02:06:20",
+  "hold": [
+    "call:ex-maria",
+    "booking:ex-b-maria"
+  ],
+  "steps": [
+    {
+      "at": 0,
+      "view": "overview"
+    },
+    {
+      "at": 2.5,
+      "clock": "02:07:04",
+      "live_call": {
+        "from": "+18135550147",
+        "town": "Brandon"
+      },
+      "tick": {
+        "to": "02:08:52",
+        "over": 1.7
+      },
+      "note": "Real demo-line call, replayed on an example night · caller played by our team · condensed"
+    },
+    {
+      "at": 4.2,
+      "live_call": null,
+      "release": [
+        "call:ex-maria",
+        "booking:ex-b-maria"
+      ],
+      "scroll": "upper-phone:.log-row.fresh"
+    },
+    {
+      "at": 6.5,
+      "transcript": {
+        "reveal": 0
+      },
+      "view": "calls/ex-maria"
+    },
+    {
+      "at": 6.7,
+      "transcript": {
+        "edit": {
+          "keep": [
+            [
+              0,
+              7.45
+            ],
+            [
+              8.78,
+              18.45
+            ],
+            [
+              56.45,
+              61.05
+            ],
+            [
+              69.95,
+              71.35
+            ],
+            [
+              90.99,
+              101.0
+            ],
+            [
+              102.95,
+              104.7
+            ],
+            [
+              106.35,
+              108.28
+            ]
+          ],
+          "gap": 0.45
+        }
+      }
+    },
+    {
+      "at": 43.3,
+      "transcript": null,
+      "view": "inspections"
+    },
+    {
+      "at": 44.1,
+      "scroll": "center:.agenda [data-uid=ex-b-maria]"
+    },
+    {
+      "at": 46.4,
+      "note": null
+    },
+    {
+      "at": 48.4,
+      "end": true
+    }
+  ],
+  "hide": [
+    "guarantee"
+  ]
+}
