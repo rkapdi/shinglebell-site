@@ -51,3 +51,32 @@ a.item:hover .item-title { text-decoration: underline; }
 .after-head { margin-top: 28px; }
 a.b { display: inline-flex; align-items: center; text-decoration: none; }
 .form h3.full { margin: 14px 0 0; }
+
+/* Guided setup: the business profile form, the script preview and the setup walkthrough. */
+.panel textarea { background: var(--raised); border: 1px solid var(--a-line); color: var(--cream); width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: var(--r); resize: vertical; line-height: 1.45; }
+.panel textarea:disabled { opacity: 0.5; cursor: not-allowed; }
+.form label small { color: var(--a-text); font-size: 12px; }
+.form label.tick { flex-direction: row; align-items: flex-start; gap: 10px; color: var(--cream); }
+.form label.tick input { width: auto; margin-top: 3px; }
+.problems { margin: 10px 0 0; padding: 10px 14px; border-left: 3px solid var(--bad-on-dark); background: var(--raised); font-size: 13px; }
+.problems.good { border-left-color: var(--good-on-dark); }
+.problems ul { margin: 6px 0 0; padding-left: 18px; }
+.panel pre { white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; line-height: 1.5; background: var(--raised); color: var(--cream); padding: 12px; border-radius: 2px; max-height: 480px; overflow: auto; }
+.panel details summary { cursor: pointer; font-size: 14px; margin-top: 12px; }
+.status-line { font-size: 14px; margin-top: 4px; }
+.status-line.good { color: var(--good-on-dark); }
+.status-line.bad { color: var(--bad-on-dark); }
+.status-line.hot { color: var(--hivis); }
+.step { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; padding: 12px 0; border-top: 1px solid var(--raised); font-size: 15px; }
+.step:first-of-type { border-top: 0; }
+.step i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--a-text); margin-top: 3px; box-sizing: border-box; }
+.step.ok i { background: var(--good-on-dark); border-color: var(--good-on-dark); }
+.step.warn i { border-color: var(--hivis); }
+.step.fail i { background: var(--bad-on-dark); border-color: var(--bad-on-dark); }
+.step .step-title { font-weight: 600; }
+.step .result { font-size: 13px; margin-top: 4px; }
+.step.ok .result { color: var(--good-on-dark); }
+.step.warn .result { color: var(--hivis); }
+.step.fail .result { color: var(--bad-on-dark); }
+.step small { display: block; color: var(--a-text); font-size: 13px; margin-top: 4px; }
+.step small b { color: var(--cream); font-weight: 600; }

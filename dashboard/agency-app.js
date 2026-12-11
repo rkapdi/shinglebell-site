@@ -6,7 +6,10 @@
 //
 // Views: #/clients, #/clients/<id>, #/connections, #/audit.
 
-import { auditText, checklist, connectResult, connectionLine, groupItems, lastSeen, readiness, TIMEZONES, workspaceStatus } from "./agency.js";
+import {
+  auditText, connectResult, connectionLine, fromInput, getPath, groupItems, lastSeen, problemText, profileGroups, readiness, scriptStatus, setPath,
+  TIMEZONES, toInput, walkthrough, walkthroughSummary, workspaceStatus,
+} from "./agency.js";
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
@@ -65,6 +68,7 @@ async function reload() {
 // ---------- pieces ----------
 
 const disabled = () => (state.data.can_edit ? "" : " disabled");
+const WEBHOOK_KEY_HINT = "Use the key with the Webhook badge. Any other key will let you pick agents but every call will be rejected.";
 const roNote = () => (state.data.can_edit ? "" : `<p class="fine">You can look but not change things here. Ask your agency's owner or an admin.</p>`);
 const opt = (value, label, selected) => `<option value="${esc(value)}"${selected ? " selected" : ""}>${esc(label)}</option>`;
 
@@ -77,7 +81,8 @@ function renderConnections() {
     return `<div class="item"><div><div class="item-title">${esc(w.name)}</div><div class="item-sub ${s.tone}">${esc(s.text)}</div>
       ${w.key_set_by ? `<div class="item-sub">Key set by ${esc(w.key_set_by)}</div>` : ""}
       <form class="form" data-form="replace" data-id="${esc(w.id)}" hidden autocomplete="off">
-        <label class="full">New Retell API key (the one with the webhook badge)<input name="api_key" type="password" autocomplete="new-password" spellcheck="false" required></label>
+        <label class="full">New Retell API key: the key with the Webhook badge<input name="api_key" type="password" autocomplete="new-password" spellcheck="false" required>
+          <small>${esc(WEBHOOK_KEY_HINT)}</small></label>
         <div class="row-actions full"><button class="primary" type="submit">Check and save</button><button type="button" data-act="cancel-replace">Cancel</button></div>
       </form></div>
       <div class="row-actions">
@@ -98,10 +103,10 @@ function renderConnections() {
     <section class="panel"><div class="panel-head"><h2 class="panel-title">Retell</h2><span class="meta">${d.workspaces.length} workspace${d.workspaces.length === 1 ? "" : "s"}</span></div>
       ${roNote()}${ws || `<p class="empty">No Retell workspace connected yet.</p>`}
       <h3>Connect a Retell workspace</h3>
-      <p class="fine">In Retell, open Settings > API Keys and copy the key marked with the webhook badge. Retell's limit on calls at once is per workspace: one workspace per client is safest.</p>
+      <p class="fine">In Retell, open Settings > API Keys and copy the key marked with the Webhook badge. ${esc(WEBHOOK_KEY_HINT)} Retell's limit on calls at once is per workspace: one workspace per client is safest.</p>
       <form class="form" data-form="add-ws" autocomplete="off">
         <label>Name (for you)<input name="name" maxlength="60" placeholder="e.g. Frosty Air" required${disabled()}></label>
-        <label>Retell API key<input name="api_key" type="password" autocomplete="new-password" spellcheck="false" required${disabled()}></label>
+        <label>Retell API key (the one with the Webhook badge)<input name="api_key" type="password" autocomplete="new-password" spellcheck="false" required${disabled()}></label>
         <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Check and save</button></div>
       </form>
     </section>
@@ -174,15 +179,122 @@ function clientForm(c) {
     <label class="full">Office alert link: from the workflow "SB 02 Office alert". Messages and leads for the office go here.<input name="alert_webhook_url" value="${esc(c.alert_webhook_url)}" placeholder="https://"${disabled()}></label>
     <label class="full">Booking link: from the workflow "SB 04 Booking received". Bookings, moves, cancellations and call summaries go here.<input name="ghl_booking_webhook_url" value="${esc(c.ghl_booking_webhook_url)}" placeholder="https://"${disabled()}></label>
     <label>Name in office texts<input name="alert_label" value="${esc(c.alert_label)}" maxlength="40" placeholder="Blank uses your agency's brand"${disabled()}></label>
-    <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Save changes</button></div>
+    <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Save changes</button>
+      <button type="button" data-act="test-links" data-id="${esc(c.id)}"${c.alert_webhook_url || c.ghl_booking_webhook_url ? disabled() : " disabled"}>Send test messages</button></div>
+    <p class="fine full">Send test messages posts one test office alert and one test booking (named "TEST from Shinglebell setup") to the saved links. Check both arrived in GoHighLevel, then delete the TEST contact.</p>
   </form>`;
+}
+
+// ---------- guided setup: profile, script, walkthrough ----------
+
+// The three panels below redraw on their own (paint), so a "Check again" or a late answer from
+// the console never wipes what someone is typing into the profile.
+function paint(id, html) {
+  const el = document.getElementById(id);
+  if (el) el.innerHTML = html;
+}
+
+function profileField(f, profile) {
+  const v = toInput(f.kind, getPath(profile, f.path));
+  const name = `p:${f.path}`;
+  const hint = f.hint ? `<small>For example: ${esc(f.hint)}</small>` : "";
+  if (f.kind === "bool" || f.kind === "a2p") {
+    return `<label class="tick full"><input type="checkbox" name="${esc(name)}" data-kind="${f.kind}"${v ? " checked" : ""}${disabled()}><span>${esc(f.label)}</span></label>`;
+  }
+  if (["long", "list", "windows", "qa"].includes(f.kind)) {
+    const rows = f.kind === "long" ? 2 : Math.min(Math.max(String(v).split("\n").length + 1, 3), 10);
+    return `<label class="full">${esc(f.label)}<textarea name="${esc(name)}" data-kind="${f.kind}" rows="${rows}"${disabled()}>${esc(v)}</textarea>${hint}</label>`;
+  }
+  const type = f.kind === "number" ? ` type="number" min="15" max="600"` : f.kind === "phone" ? ` type="tel" inputmode="tel"` : "";
+  return `<label>${esc(f.label)}<input name="${esc(name)}" data-kind="${f.kind}"${type} value="${esc(v)}"${disabled()}>${hint}</label>`;
+}
+
+function problemsBox(problems, trade) {
+  if (!problems) return "";
+  if (!problems.length) return `<div class="problems good">Complete. Nothing missing.</div>`;
+  return `<div class="problems"><b>${problems.length} thing${problems.length === 1 ? "" : "s"} to fill in or fix before Apply:</b><ul>${
+    problems.map((p) => `<li>${esc(problemText(p, trade))}</li>`).join("")}</ul></div>`;
+}
+
+function profilePanel(c) {
+  const p = state.cache[`profile:${c.id}`];
+  if (!p) return `<p class="empty">Loading…</p>`;
+  const groups = profileGroups(c.trade).map((g) => `<h3 class="full">${esc(g.title)}</h3>${g.fields.map((f) => profileField(f, p.profile)).join("")}`).join("");
+  return `<p class="fine">Fill this in on the intake call with the client. The receptionist's script is written from it: the agent says only what is here.
+      ${p.saved ? "" : "Nothing saved yet: these are the starting answers."}</p>
+    ${problemsBox(p.problems, c.trade)}
+    <form class="form" data-form="profile" data-id="${esc(c.id)}">${groups}
+      <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Save profile</button></div>
+    </form>`;
+}
+
+function scriptPanel(c) {
+  const pv = state.cache[`preview:${c.id}`];
+  const s = scriptStatus(c.health);
+  const ready = pv && pv.prompt && !pv.missing.length;
+  const live = pv?.applied?.at ? (pv.applied.same_as_preview ? "Retell was last given this exact script." : "The profile changed since the last Apply.") : "";
+  return `<p class="fine">Apply to Retell writes this script, the greeting, the functions and the webhook to the receptionist agent, then publishes it.
+      Don't edit the script in Retell: change the business profile and apply again.</p>
+    <p class="status-line ${s.tone}">${esc(s.text)}${live ? ` ${esc(live)}` : ""}</p>
+    ${pv ? (pv.prompt ? `<h3>Greeting</h3><p class="fine">${esc(pv.greeting)}</p>
+      <details><summary>Show the full script (${pv.prompt.length.toLocaleString("en-US")} characters)</summary><pre>${esc(pv.prompt)}</pre></details>`
+      : `<p class="fine">${esc(pv.error || "The script appears once the business profile is filled in.")}</p>`) : `<p class="empty">Loading…</p>`}
+    <div class="row-actions"><button class="primary" type="button" data-act="apply" data-id="${esc(c.id)}"${ready && c.receptionist_agent_id ? disabled() : " disabled"}>Apply to Retell</button></div>
+    ${c.receptionist_agent_id ? "" : `<p class="fine">Link the receptionist agent under Agents and numbers first.</p>`}`;
+}
+
+function setupPanel(c) {
+  const setup = state.cache[`setup:${c.id}`];
+  const steps = walkthrough(setup?.checks).map((s) => `<div class="step ${s.status}"><i></i><div>
+      <div class="step-title">${s.n}. ${esc(s.title)}</div>
+      <div class="result">${esc(s.text)}</div>
+      <small>${esc(s.what)}</small><small><b>Where:</b> ${esc(s.where)}</small></div></div>`).join("");
+  const at = setup?.checked_at ? new Date(setup.checked_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
+  return `<div class="panel-head"><h2 class="panel-title">Setup</h2><span class="meta">${esc(walkthroughSummary(setup?.checks).text)}</span></div>
+    <p class="fine">Do these in order. Each line is checked live against Retell and GoHighLevel${at ? `, last at ${esc(at)}` : ""}.</p>
+    ${steps}
+    <div class="row-actions"><button type="button" data-act="recheck" data-id="${esc(c.id)}">Check again</button></div>`;
+}
+
+function loadGuided(c) {
+  const fetchInto = (key, action, done) => {
+    if (key in state.cache) return; // loaded, or on its way
+    state.cache[key] = null;
+    state.api(action, { client_id: c.id }).then((r) => {
+      state.cache[key] = r;
+      if (where().id === c.id) done();
+    }).catch((e) => { delete state.cache[key]; notice(e.message, "bad"); });
+  };
+  fetchInto(`profile:${c.id}`, "profile.get", () => paint("profile-panel", profilePanel(c)));
+  fetchInto(`preview:${c.id}`, "prompt.preview", () => paint("script-panel", scriptPanel(c)));
+  fetchInto(`setup:${c.id}`, "client.setup", () => { paint("setup-panel", setupPanel(c)); paint("paste-list", pasteHtml(state.cache[`setup:${c.id}`])); });
+}
+
+// Forget what the guided panels showed for a client, so the next draw asks again.
+function forgetGuided(id) {
+  for (const k of ["profile", "preview", "setup"]) delete state.cache[`${k}:${id}`];
+}
+
+// After the setup answer arrives, the "Paste these" list is drawn from it too.
+function pasteHtml(setup) {
+  return setup ? groupItems(setup.items).map((g) => `<div class="group-name">${esc(g.group)}</div>${g.items.map((i) => `<div class="paste">
+      <div class="label">${esc(i.label)}${i.note ? `<small>${esc(i.note)}</small>` : ""}</div><code>${esc(i.value)}</code>
+      ${i.value.startsWith("••••") ? "<span></span>" : `<button type="button" class="b" data-act="copy" data-value="${esc(i.value)}" aria-label="Copy ${esc(i.label)}">Copy</button>`}</div>`).join("")}`).join("") : `<p class="empty">Loading…</p>`;
+}
+
+function profileFromForm(form) {
+  const out = {};
+  for (const el of form.querySelectorAll("[data-kind]")) {
+    const raw = el.type === "checkbox" ? el.checked : el.value;
+    setPath(out, el.name.slice(2), fromInput(el.dataset.kind, raw));
+  }
+  return out;
 }
 
 function renderClient(id) {
   const d = state.data;
   const c = d.clients.find((x) => x.id === id);
   if (!c) { $("view").innerHTML = `<a class="back" href="#/clients">← Clients</a><p class="empty">That client isn't one of yours.</p>`; return; }
-  const items = checklist(c).map((i) => `<div class="check${i.done ? " done" : ""}"><i></i><div>${esc(i.label)}${!i.done && i.hint ? `<small>${esc(i.hint)}</small>` : ""}</div></div>`).join("");
   const res = state.cache[`res:${c.retell_workspace_id}`];
   const agentSel = (name, label, current) => `<label>${esc(label)}<select name="${name}"${disabled()}>${opt("", "None", !current)}${
     (res?.agents || (current ? [{ agent_id: current, agent_name: current }] : [])).map((a) => opt(a.agent_id, a.agent_name ? `${a.agent_name} (${a.agent_id})` : a.agent_id, a.agent_id === current)).join("")}</select></label>`;
@@ -192,10 +304,7 @@ function renderClient(id) {
   const locs = state.cache[`locs:${c.id}`];
   const cals = state.cache[`cals:${c.id}`];
   const linked = d.ghl.connections.find((g) => g.id === c.ghl_connection_id);
-  const setup = state.cache[`setup:${c.id}`];
-  const paste = setup ? groupItems(setup.items).map((g) => `<div class="group-name">${esc(g.group)}</div>${g.items.map((i, n) => `<div class="paste">
-      <div class="label">${esc(i.label)}${i.note ? `<small>${esc(i.note)}</small>` : ""}</div><code>${esc(i.value)}</code>
-      ${i.value.startsWith("••••") ? "<span></span>" : `<button type="button" class="b" data-act="copy" data-value="${esc(i.value)}" aria-label="Copy ${esc(i.label)}">Copy</button>`}</div>`).join("")}`).join("") : `<p class="empty">Loading…</p>`;
+  const paste = pasteHtml(state.cache[`setup:${c.id}`]);
 
   $("view").innerHTML = `<a class="back" href="#/clients">← Clients</a>
     <h1 class="headline">${esc(c.name)}</h1><p class="sub">${esc(lastSeen(c))}</p>
@@ -212,6 +321,10 @@ function renderClient(id) {
           <div class="row-actions full"><button class="primary" type="submit"${res ? disabled() : " disabled"}>Save agents and numbers</button></div>
         </form>` : `<p class="fine">Pick this client's Retell workspace under Details first.</p>`}
       </section>
+
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Business profile</h2></div><div id="profile-panel">${profilePanel(c)}</div></section>
+
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Script</h2></div><div id="script-panel">${scriptPanel(c)}</div></section>
 
       <section class="panel"><div class="panel-head"><h2 class="panel-title">GoHighLevel</h2><span class="meta">${c.ghl_location_id ? `sub-account ${esc(c.ghl_location_id)}` : "not linked"}</span></div>
         ${linked ? `<p class="fine">Linked through Connect GoHighLevel (${esc(connectionLine(linked).text)}).</p>` : ""}
@@ -245,10 +358,10 @@ function renderClient(id) {
       </section>
     </div>
     <div class="stack">
-      <section class="panel"><div class="panel-head"><h2 class="panel-title">Setup</h2><span class="meta">${esc(readiness(c).text)}</span></div>${items}</section>
+      <section class="panel" id="setup-panel">${setupPanel(c)}</section>
       <section class="panel"><div class="panel-head"><h2 class="panel-title">Paste these</h2></div>
         <p class="fine">Each line goes where its heading says. Lines with a secret open only this client: don't post them anywhere public.</p>
-        ${paste}
+        <div id="paste-list">${paste}</div>
         <div class="row-actions">
           <button type="button" data-act="rotate" data-which="form_key" data-id="${esc(c.id)}"${disabled()}>New form key</button>
           <button type="button" data-act="rotate" data-which="ghl_secret" data-id="${esc(c.id)}"${disabled()}>New GoHighLevel secret</button>
@@ -257,7 +370,7 @@ function renderClient(id) {
         <p class="fine">A new secret stops the old one at once: paste the new lines straight away.</p>
       </section>
     </div></div>`;
-  if (!setup) state.api("client.setup", { client_id: c.id }).then((s) => { state.cache[`setup:${c.id}`] = s; if (where().id === c.id) draw(); }).catch((e) => notice(e.message, "bad"));
+  loadGuided(c);
 }
 
 // ---------- change log ----------
@@ -298,6 +411,12 @@ document.addEventListener("submit", async (ev) => {
   // Key fields are cleared as soon as they're sent, whatever the answer.
   const clearSecrets = () => form.querySelectorAll('input[type="password"]').forEach((i) => { i.value = ""; });
   let r = null;
+  if (kind === "profile") {
+    r = await act(() => state.api("profile.save", { client_id: id, profile: profileFromForm(form) }),
+      (x) => x.ready ? "Profile saved and complete. Press Apply to Retell under Script." : `Profile saved. ${x.problems.length} thing${x.problems.length === 1 ? "" : "s"} still to fill in (listed above the form).`);
+    if (r) { forgetGuided(id); await reload(); }
+    return;
+  }
   if (kind === "add-ws") { r = await act(() => state.api("workspace.save", { name: f.name, api_key: f.api_key }), (x) => `Connected. Retell shows ${x.agents} agent${x.agents === 1 ? "" : "s"} in this workspace.`); clearSecrets(); }
   if (kind === "replace") { const w = state.data.workspaces.find((x) => x.id === id); r = await act(() => state.api("workspace.save", { workspace_id: id, name: w.name, api_key: f.api_key }), "Key replaced. The old key no longer works here."); clearSecrets(); }
   if (kind === "client") {
@@ -345,6 +464,35 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (a === "load-cals") { const r = await act(() => state.api("client.ghl_calendars", { client_id: id })); if (r) { state.cache[`cals:${id}`] = r.calendars; draw(); } return; }
+  if (a === "recheck") {
+    b.disabled = true;
+    const r = await act(() => state.api("client.setup", { client_id: id, fresh: true }));
+    b.disabled = false;
+    if (r) {
+      state.cache[`setup:${id}`] = r;
+      const c = state.data.clients.find((x) => x.id === id);
+      paint("setup-panel", setupPanel(c));
+      paint("paste-list", pasteHtml(r));
+    }
+    return;
+  }
+  if (a === "apply") {
+    if (!confirm("Apply to Retell? This replaces the receptionist agent's script, greeting and functions with this client's, and publishes it straight away.")) return;
+    b.disabled = true;
+    b.textContent = "Applying…";
+    const r = await act(() => state.api("agent.apply", { client_id: id }), (x) => `Applied and published (version ${x.version}). Now check the Setup steps on the right.`);
+    if (r) { forgetGuided(id); await reload(); } else { b.disabled = false; b.textContent = "Apply to Retell"; }
+    return;
+  }
+  if (a === "test-links") {
+    const r = await act(() => state.api("links.test", { client_id: id }), (x) => {
+      const part = (name, t) => (t ? `${name}: ${t.ok ? "delivered" : `failed (${t.status || "no answer"})`}` : null);
+      const lines = [part("Office alert", x.results.alert), part("Booking", x.results.booking)].filter(Boolean).join(". ");
+      return `${lines}. Check both arrived in GoHighLevel, then delete the TEST contact.`;
+    });
+    if (r) { delete state.cache[`setup:${id}`]; await reload(); }
+    return;
+  }
   if (a === "remove-pit") { if (confirm("Remove this client's GoHighLevel token?") && await act(() => state.api("client.ghl_token_remove", { client_id: id }), "Token removed.")) await reload(); return; }
   if (a === "rotate") {
     if (!confirm("Make a new one? The old one stops working at once.")) return;
@@ -362,7 +510,7 @@ function exampleApi() {
     ghl: { oauth_available: true, connections: [{ id: "g1", user_type: "Company", company_id: "c1", status: "active", connected_at: new Date(now - 86400000).toISOString(), connected_by: "owner@example.com" }] },
     clients: [
       { id: "c1", name: "Frosty Air", trade: "hvac", timezone: "America/New_York", retell_workspace_id: "w1", calendar_provider: "ghl", ghl_location_id: "loc1", receptionist_agent_id: "agent_rec",
-        health: { retell_key: "ok", agents: { receptionist: true }, ghl_location: true, calendar: "connected", calendar_provider: "ghl", last_event_at: new Date(now - 3600000).toISOString() } },
+        health: { retell_key: "ok", agents: { receptionist: true }, profile: "incomplete", ghl_location: true, calendar: "connected", calendar_provider: "ghl", last_event_at: new Date(now - 3600000).toISOString() } },
       { id: "c2", name: "Heat Co", trade: "hvac", timezone: "America/Chicago", retell_workspace_id: null, calendar_provider: "calcom", health: { retell_key: "missing", agents: {}, calendar: "incomplete", calendar_provider: "calcom" } },
     ],
   };
@@ -371,7 +519,25 @@ function exampleApi() {
     if (action === "client.setup") return { items: [
       { group: "Retell", label: "Webhook URL (each agent: Agent > Webhook)", value: "https://example.supabase.co/functions/v1/events-webhook/retell", secret: false },
       { group: "GoHighLevel custom values", label: "sb_ghl_secret", value: "example-not-a-real-secret", secret: true },
+    ], checked_at: new Date(now).toISOString(), checks: [
+      { key: "retell", status: "ok", text: "Retell accepts this workspace's key." },
+      { key: "agent", status: "ok", text: "Receptionist linked: Frosty Air receptionist." },
+      { key: "profile", status: "warn", text: "2 things missing in the business profile." },
+      { key: "script", status: "warn", text: "Not applied yet. Finish the profile, then press Apply to Retell." },
+      { key: "wiring", status: "warn", text: "Set by Apply to Retell." },
+      { key: "ghl", status: "ok", text: "Sub-account linked." },
+      { key: "calendar", status: "ok", text: "GoHighLevel calendar SB Visits: 120-minute slots, same as the visit window." },
+      { key: "links", status: "warn", text: "Not tested yet. Press Send test messages under Details." },
+      { key: "webhook_key", status: "warn", text: "No call from Retell yet. The test web call proves it." },
+      { key: "test_call", status: "warn", text: "No test booking since the last Apply." },
+      { key: "forward", status: "warn", text: "Do this last, with the client." },
     ] };
+    if (action === "profile.get") return { client_id: "c1", trade: "hvac", saved: true, warnings: [],
+      profile: { company: { name: "Frosty Air", description: "a family-owned heating and air company" }, service_area: { spoken: "Tampa Bay", counties: ["Hillsborough", "Pinellas"] },
+        office_hours: "Monday to Friday, 8 AM to 5 PM Eastern", inspections: { length: "About an hour", windows: [{ days: "Monday to Friday", times: ["8-10 AM", "10 AM-12 PM", "1-3 PM"] }] },
+        booking: { event_minutes: 120 }, emergency: { on_call_name: "the on-call technician", on_call_number: "+18135550142", on_call_hours: "24/7" }, calls_recorded: true, accounts: { a2p_status: "not_filed" } },
+      problems: [{ field: "greeting", message: "empty" }, { field: "hvac.service_call_fee", message: "empty" }] };
+    if (action === "prompt.preview") return { prompt: null, greeting: "", missing: [{ field: "greeting", message: "empty" }], error: null, applied: { at: null, version: null, same_as_preview: false } };
     if (action === "audit.list") return { entries: [{ at: new Date(now - 300000).toISOString(), action: "retell_key.saved", target: "Frosty Air", actor_email: "owner@example.com" }] };
     throw new Error("Example mode: nothing is saved.");
   };
