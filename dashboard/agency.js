@@ -322,3 +322,87 @@ export const TIMEZONES = [
   ["America/Los_Angeles", "Pacific"], ["America/Anchorage", "Alaska"], ["Pacific/Honolulu", "Hawaii"], ["America/Toronto", "Toronto"],
   ["America/Halifax", "Atlantic"], ["America/Winnipeg", "Winnipeg"], ["America/Edmonton", "Edmonton"], ["America/Vancouver", "Vancouver"],
 ];
+
+// ---------- billing (phase 1: read only) ----------
+
+// "$300", "$164.52", "$1,234,567". Null means no price has been agreed yet.
+export function money(cents) {
+  if (cents === null || cents === undefined || cents === "") return "price not set";
+  const n = Number(cents);
+  const whole = n % 100 === 0;
+  return `${n < 0 ? "-" : ""}$${(Math.abs(n) / 100).toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`;
+}
+
+// Billing months and days are UTC calendar dates, the same as the console's day counts.
+export function monthName(ymd) {
+  return new Date(`${String(ymd).slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+export function dayName(iso) {
+  const d = new Date(String(iso).length === 10 ? `${iso}T00:00:00Z` : iso);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+const sumCents = (list) => (list.some((x) => x === null || x === undefined) ? null : list.reduce((a, x) => a + Number(x), 0));
+const liveClients = (n) => `${n} live client${n === 1 ? "" : "s"}`;
+
+function billRow(c) {
+  return {
+    name: c.client_name,
+    live: c.service_ended_at ? `${dayName(c.go_live_at)} to ${dayName(c.service_ended_at)}` : `Live since ${dayName(c.go_live_at)}`,
+    days: `${c.days_live} of ${c.days_in_month} days`,
+    amount: money(c.amount_cents),
+  };
+}
+
+/** One guarantee waiver due, in plain words. */
+export function waiverText(w) {
+  const when = monthName(w.month);
+  const billed = w.charged_cents === null || w.charged_cents === undefined ? "" : ` Billed for that month: ${money(w.charged_cents)}.`;
+  if (w.layer === 1) {
+    const n = Number(w.layer1_misses);
+    const what = n === 1 ? "1 missed call or late lead" : `${n} missed calls or late leads`;
+    return `${w.client_name}, ${when}: ${what}. No Shinglebell fee for this client that month.${billed}`;
+  }
+  const until = w.free_until ? ` to ${dayName(w.free_until)}` : ` until it reaches ${w.target}`;
+  return `${w.client_name}, ${when}: ${w.recovered_booked} of ${w.target} booked inspections by day 90. No Shinglebell fee from ${dayName(w.free_from)}${until}.${billed}`;
+}
+
+/**
+ * The Billing page in words, from the console's billing.get answer: the price, this month so
+ * far, last month, the next renewal (an estimate), the waivers due and the months already billed.
+ */
+export function billingSummary(b) {
+  const price = b.agency?.price_per_client_cents;
+  const of = (month) => (b.clients || []).filter((c) => c.month === month);
+  const now = of(b.this_month), last = of(b.last_month);
+  // Renewing on the 1st: this month's clients whose service doesn't end before then.
+  const renewalAt = new Date(`${b.next_renewal}T00:00:00Z`);
+  const renewing = now.filter((c) => !c.service_ended_at || new Date(c.service_ended_at) >= renewalAt);
+  const renewTotal = sumCents(renewing.map((c) => c.price_cents));
+  const prices = [...new Set(renewing.map((c) => c.price_cents))];
+  const renewText = !renewing.length ? "No live clients to renew."
+    : prices.length === 1 && renewTotal !== null ? `${liveClients(renewing.length)} × ${money(prices[0])} = ${money(renewTotal)}`
+    : `${liveClients(renewing.length)}: ${money(renewTotal)}`;
+  const months = [];
+  for (const l of b.lines || []) {
+    let m = months.find((x) => x.month === l.month);
+    if (!m) months.push(m = { month: l.month, lines: [] });
+    m.lines.push(l);
+  }
+  const period = (title, rows) => ({ title, total: money(sumCents(rows.map((c) => c.amount_cents))), count: liveClients(rows.length), rows: rows.map(billRow) });
+  return {
+    price: price === null || price === undefined
+      ? "Your price per live client isn't set yet. Shinglebell will confirm it with you."
+      : `${money(price)} per live client, per month. A client that goes live mid-month is charged for the days left in that month. A client that leaves is charged to the end of the month it leaves in.`,
+    thisMonth: period(`${monthName(b.this_month)} so far`, now),
+    lastMonth: period(monthName(b.last_month), last),
+    renewal: { title: `Next renewal (estimate), ${dayName(b.next_renewal)}`, text: renewText },
+    waivers: (b.waivers || []).map(waiverText),
+    history: months.map((m) => {
+      const numbers = [...new Set(m.lines.map((l) => l.stripe_invoice_number).filter(Boolean))];
+      return { ...period(monthName(m.month), m.lines), invoice: numbers.length ? `Invoice ${numbers.join(", ")}` : "Invoice number not recorded yet" };
+    }),
+    invoices: "Invoices come from Shinglebell (Sans fin Inc.) by email through Stripe.",
+  };
+}

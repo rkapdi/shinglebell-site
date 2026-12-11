@@ -80,3 +80,19 @@ a.b { display: inline-flex; align-items: center; text-decoration: none; }
 .step.fail .result { color: var(--bad-on-dark); }
 .step small { display: block; color: var(--a-text); font-size: 13px; margin-top: 4px; }
 .step small b { color: var(--cream); font-weight: 600; }
+
+/* Billing: the totals, the per-client rows and the waivers. */
+.bill-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
+.bill-big { font-weight: 600; font-size: 22px; margin-top: 4px; }
+.bill-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) 110px 100px; gap: 12px; padding: 10px 0; border-top: 1px solid var(--raised); font-size: 14px; align-items: baseline; }
+.bill-row .item-title { font-size: 15px; }
+.bill-head { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--a-text); border-top: 0; }
+.bill-amount, .bill-head span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.panel h3 .meta { font-weight: 400; margin-left: 8px; }
+.bill-waivers { margin: 10px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }
+.bill-waivers li + li { margin-top: 6px; }
+@media (max-width: 860px) {
+  .bill-totals { grid-template-columns: minmax(0, 1fr); }
+  .bill-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+  .bill-head { display: none; }
+}

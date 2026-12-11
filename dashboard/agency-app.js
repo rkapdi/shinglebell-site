@@ -4,10 +4,10 @@
 // typed here are sent once, over HTTPS, and never come back: the page only ever shows the last 4
 // characters. ?example=1 shows made-up data with nothing connected.
 //
-// Views: #/clients, #/clients/<id>, #/connections, #/audit.
+// Views: #/clients, #/clients/<id>, #/connections, #/audit, #/billing (owner and admin only).
 
 import {
-  auditText, connectResult, connectionLine, fromInput, getPath, groupItems, lastSeen, problemText, profileGroups, readiness, scriptStatus, setPath,
+  auditText, billingSummary, connectResult, connectionLine, fromInput, getPath, groupItems, lastSeen, problemText, profileGroups, readiness, scriptStatus, setPath,
   TIMEZONES, toInput, walkthrough, walkthroughSummary, workspaceStatus,
 } from "./agency.js";
 
@@ -62,6 +62,7 @@ async function reload() {
   const rb = $("role-badge");
   rb.textContent = state.data.can_edit ? state.data.agency.role : "staff · read only";
   rb.hidden = false;
+  show("billing-link", state.data.can_edit);
   draw();
 }
 
@@ -383,11 +384,52 @@ async function renderAudit() {
     <span>${esc(auditText(e))}</span><span class="who">${esc(e.actor_email || "")}</span></div>`).join("") || `<p class="empty">Nothing yet.</p>`}</section>`;
 }
 
+// ---------- billing (read only) ----------
+
+function billTable(rows, empty) {
+  if (!rows.length) return `<p class="empty">${esc(empty)}</p>`;
+  return `<div class="bill-row bill-head"><span>Client</span><span>Live</span><span>Days</span><span>Amount</span></div>` +
+    rows.map((r) => `<div class="bill-row"><span class="item-title">${esc(r.name)}</span><span>${esc(r.live)}</span><span>${esc(r.days)}</span><span class="bill-amount">${esc(r.amount)}</span></div>`).join("");
+}
+
+async function renderBilling() {
+  $("view").innerHTML = `<h1 class="headline">Billing</h1><p class="sub">What Shinglebell bills your agency for its live clients.</p><div id="billing" class="after-head"><p class="empty">Loading…</p></div>`;
+  if (!state.data.can_edit) {
+    $("billing").innerHTML = `<section class="panel"><p class="fine">Only the agency's owner or an admin can see billing.</p></section>`;
+    return;
+  }
+  const r = await act(() => state.api("billing.get"));
+  if (!r) return;
+  const s = billingSummary(r);
+  const period = (p, note) => `<section class="panel"><div class="panel-head"><h2 class="panel-title">${esc(p.title)}</h2><span class="meta">${esc(p.count)} · ${esc(p.total)}</span></div>
+    ${note ? `<p class="fine">${esc(note)}</p>` : ""}${billTable(p.rows, "No live clients.")}</section>`;
+  $("billing").innerHTML = `
+    <section class="panel"><div class="panel-head"><h2 class="panel-title">Your price</h2></div>
+      <p>${esc(s.price)}</p>
+      <div class="bill-totals">
+        <div><div class="status-label">${esc(s.thisMonth.title)}</div><div class="bill-big">${esc(s.thisMonth.total)}</div></div>
+        <div><div class="status-label">${esc(s.renewal.title)}</div><div class="bill-big">${esc(s.renewal.text)}</div></div>
+      </div>
+      <p class="fine">${esc(s.invoices)}</p>
+    </section>
+    ${period(s.thisMonth, "Days are counted up to today.")}
+    ${period(s.lastMonth, "")}
+    <section class="panel"><div class="panel-head"><h2 class="panel-title">Guarantee waivers due</h2><span class="meta">${s.waivers.length}</span></div>
+      ${s.waivers.length
+        ? `<p class="fine">Shinglebell checks each one against the agreement, then credits it on a later invoice. Give your client the same free time.</p><ul class="bill-waivers">${s.waivers.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`
+        : `<p class="empty">None for last month or this month.</p>`}
+    </section>
+    <section class="panel"><div class="panel-head"><h2 class="panel-title">Billed months</h2></div>
+      ${s.history.map((m) => `<h3>${esc(m.title)} <span class="meta">${esc(m.count)} · ${esc(m.total)} · ${esc(m.invoice)}</span></h3>${billTable(m.rows, "")}`).join("")
+        || `<p class="empty">No month has been closed yet. Each month is closed on the 1st or 2nd of the next.</p>`}
+    </section>`;
+}
+
 // ---------- router and events ----------
 
 function where() {
   const [, view = "clients", id] = location.hash.replace(/^#/, "").split("/").map(decodeURIComponent);
-  return { v: ["clients", "connections", "audit"].includes(view) ? view : "clients", id };
+  return { v: ["clients", "connections", "audit", "billing"].includes(view) ? view : "clients", id };
 }
 
 function draw() {
@@ -396,6 +438,7 @@ function draw() {
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === v));
   if (v === "connections") renderConnections();
   else if (v === "audit") renderAudit();
+  else if (v === "billing") renderBilling();
   else if (id) renderClient(id);
   else renderClients();
 }
@@ -539,6 +582,23 @@ function exampleApi() {
       problems: [{ field: "greeting", message: "empty" }, { field: "hvac.service_call_fee", message: "empty" }] };
     if (action === "prompt.preview") return { prompt: null, greeting: "", missing: [{ field: "greeting", message: "empty" }], error: null, applied: { at: null, version: null, same_as_preview: false } };
     if (action === "audit.list") return { entries: [{ at: new Date(now - 300000).toISOString(), action: "retell_key.saved", target: "Frosty Air", actor_email: "owner@example.com" }] };
+    if (action === "billing.get") {
+      const d = new Date(now);
+      const ym = (m) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + m, 1)).toISOString().slice(0, 10);
+      const dim = (m) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + m + 1, 0)).getUTCDate();
+      const today = d.getUTCDate();
+      const goLive = `${ym(-1).slice(0, 8)}15T13:00:00Z`;
+      const row = (m, name, days, extra = {}) => ({ month: ym(m), client_name: name, go_live_at: `${ym(-3)}T13:00:00Z`, service_ended_at: null, days_live: days,
+        days_in_month: dim(m), price_cents: 30000, amount_cents: Math.round(30000 * days / dim(m)), ...extra });
+      return {
+        agency: { name: "Example HVAC Agency", price_per_client_cents: 30000 },
+        this_month: ym(0), last_month: ym(-1), next_renewal: ym(1),
+        clients: [row(0, "Frosty Air", today), row(0, "Heat Co", today, { go_live_at: goLive }), row(-1, "Frosty Air", dim(-1)),
+          row(-1, "Heat Co", dim(-1) - 14, { go_live_at: goLive })],
+        lines: [{ ...row(-2, "Frosty Air", dim(-2)), stripe_invoice_number: "EXAMPLE-0001" }],
+        waivers: [{ month: ym(-1), client_name: "Frosty Air", layer: 1, layer1_misses: 1, charged_cents: 30000 }],
+      };
+    }
     throw new Error("Example mode: nothing is saved.");
   };
 }
