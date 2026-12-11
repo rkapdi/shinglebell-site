@@ -4,11 +4,12 @@
 // typed here are sent once, over HTTPS, and never come back: the page only ever shows the last 4
 // characters. ?example=1 shows made-up data with nothing connected.
 //
-// Views: #/clients, #/clients/<id>, #/connections, #/audit, #/billing (owner and admin only).
+// Views: #/clients, #/clients/<id> (with its Follow-up lists panel), #/connections, #/audit, #/billing
+// (owner and admin only).
 
 import {
-  auditText, billingSummary, connectResult, connectionLine, fromInput, getPath, groupItems, lastSeen, problemText, profileGroups, readiness, scriptStatus, setPath,
-  TIMEZONES, toInput, walkthrough, walkthroughSummary, workspaceStatus,
+  auditText, billingSummary, connectResult, connectionLine, fromInput, getPath, groupItems, lastSeen, LIST_KINDS, LIST_REGIONS, listCounts, listResultLines,
+  listStatus, packetText, problemText, profileGroups, readiness, scriptStatus, setPath, TIMEZONES, toInput, walkthrough, walkthroughSummary, workspaceStatus,
 } from "./agency.js";
 
 const $ = (id) => document.getElementById(id);
@@ -357,6 +358,9 @@ function renderClient(id) {
           <div class="row-actions full"><button class="primary" type="submit"${disabled()}>Use Cal.com</button></div>
         </form>
       </section>
+
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Follow-up lists</h2><span class="meta">Email only</span></div>
+        <div id="lists-panel">${listsPanel(c)}</div></section>
     </div>
     <div class="stack">
       <section class="panel" id="setup-panel">${setupPanel(c)}</section>
@@ -372,6 +376,77 @@ function renderClient(id) {
       </section>
     </div></div>`;
   loadGuided(c);
+  loadLists(c);
+}
+
+
+// ---------- follow-up lists ----------
+
+function loadLists(c, force = false) {
+  const key = `lists:${c.id}`;
+  if (force) delete state.cache[key];
+  if (key in state.cache) return;
+  state.cache[key] = null;
+  state.api("lists.list", { client_id: c.id }).then((r) => {
+    state.cache[key] = r;
+    if (where().id === c.id) paint("lists-panel", listsPanel(c));
+  }).catch((e) => { delete state.cache[key]; notice(e.message, "bad"); });
+}
+
+function listItem(l, d) {
+  const s = listStatus(l, d.can_start);
+  const counts = listCounts(l);
+  const res = state.cache[`list-results:${l.id}`];
+  const kind = (LIST_KINDS.find(([k]) => k === l.kind) || [l.kind, l.kind])[1];
+  const region = (LIST_REGIONS.find(([k]) => k === l.region) || [l.region, l.region])[1];
+  const live = !["stopped", "done"].includes(l.status);
+  const btn = (act, label, on = true, cls = "") => `<button type="button"${cls ? ` class="${cls}"` : ""} data-act="${act}" data-id="${esc(l.id)}"${on ? "" : " disabled"}>${esc(label)}</button>`;
+  const ul = (items) => `<ul class="list-lines">${items.map((i) => `<li><span>${esc(i.label)}</span><span class="n">${esc(i.n)}</span></li>`).join("")}</ul>`;
+  return `<div class="list-item">
+    <div class="list-head"><div><div class="item-title">${esc(l.name)}</div>
+      <div class="item-sub">Tag ${esc(l.ghl_tag)} · ${esc(kind)} · ${esc(region)}</div></div>
+      <span class="tag ${s.tone === "good" ? "solid" : s.tone === "bad" ? "bad" : "hot"}">${esc(s.text)}</span></div>
+    <p class="fine">${esc(s.next)}${l.signoff_at ? ` Signed off by ${esc(l.signoff_by)} on ${esc(new Date(l.signoff_at).toLocaleDateString("en-US", { dateStyle: "medium" }))}.` : ""}</p>
+    ${counts ? `<p>${esc(counts.summary)}</p><div class="list-counts">
+        <div><h4>Consent table row</h4>${ul(counts.rows)}</div>
+        <div><h4>Left out</h4>${counts.excluded.length ? ul(counts.excluded) : `<p class="fine">Nobody.</p>`}</div></div>
+      <p class="fine">${esc(counts.note)} In GoHighLevel, people left out carry the tag reactivation-excluded and the reason in sb_exclusion_reason.</p>` : ""}
+    ${res ? `<ul class="list-results">${listResultLines(res.results).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${l.keep_until ? `<p class="fine">The list's contact rows are deleted on ${esc(l.keep_until)}. Opt-outs are kept.</p>` : ""}
+    <div class="row-actions">
+      ${["draft", "checked", "waiting_signoff", "signed_off"].includes(l.status) ? btn("list-check", l.status === "draft" ? "Check" : "Check again", d.can_edit) : ""}
+      ${l.packet ? btn("list-packet", "Download for the lawyer") : ""}
+      ${l.status === "signed_off" ? btn("list-start", "Start", d.can_start, "primary") : ""}
+      ${l.released_from ? btn("list-results", res ? "Refresh results" : "Results") : ""}
+      ${live ? btn("list-stop", "Stop", d.can_edit, "danger") : ""}
+    </div></div>`;
+}
+
+function listsPanel(c) {
+  const d = state.cache[`lists:${c.id}`];
+  if (!d) return `<p class="empty">Loading…</p>`;
+  const form = d.can_edit ? `<h3>New list</h3>
+    <p class="fine">First import the contacts into this client's sub-account with GoHighLevel's import, mapping the sb_ fields and adding one new tag. Then type that tag here.</p>
+    <form class="form" data-form="list-create" data-id="${esc(c.id)}">
+      <label>Name (for you)<input name="name" maxlength="80" placeholder="e.g. Old leads 2024-25" required></label>
+      <label>Tag used on import<input name="ghl_tag" maxlength="64" placeholder="e.g. sb-list-2027-01" spellcheck="false" required></label>
+      <label>Who is on it<select name="kind">${LIST_KINDS.map(([k, n]) => opt(k, n, k === "old_leads")).join("")}</select></label>
+      <label>Rules<select name="region">${LIST_REGIONS.map(([k, n]) => opt(k, n, k === "us")).join("")}</select></label>
+      <label>Contacts a day (50 at most)<input name="daily_cap" type="number" min="1" max="50" value="50"></label>
+      <div class="row-actions full"><button class="primary" type="submit"${c.ghl_location_id ? "" : " disabled"}>Make the list</button></div>
+    </form>${c.ghl_location_id ? "" : `<p class="fine">Link the GoHighLevel sub-account above first.</p>`}` : roNote();
+  return `<p class="fine">Old leads and past customers, emailed from the client's own sub-account under your brand. Shinglebell checks who may be contacted and how. Nothing is sent until the lawyer signs off.</p>
+    ${d.lists.map((l) => listItem(l, d)).join("") || `<p class="empty">No lists yet.</p>`}
+    ${form}`;
+}
+
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
 // ---------- change log ----------
@@ -470,6 +545,12 @@ document.addEventListener("submit", async (ev) => {
   if (kind === "link") r = await act(() => state.api("client.ghl_link", { client_id: id, ...f }), "Sub-account linked.");
   if (kind === "pit") { r = await act(() => state.api("client.ghl_token", { client_id: id, location_id: f.location_id, token: f.token }), "Token checked and saved."); clearSecrets(); }
   if (kind === "cal-ghl") r = await act(() => state.api("client.calendar", { client_id: id, provider: "ghl", ghl_calendar_id: f.ghl_calendar_id, appointment_minutes: Number(f.appointment_minutes) }), "Booking into GoHighLevel.");
+  if (kind === "list-create") {
+    r = await act(() => state.api("lists.create", { client_id: id, name: f.name, ghl_tag: f.ghl_tag, kind: f.kind, region: f.region, daily_cap: Number(f.daily_cap) }),
+      "List made. Press Check to see who may be contacted.");
+    if (r) { const c = state.data.clients.find((x) => x.id === id); loadLists(c, true); }
+    return;
+  }
   if (kind === "cal-calcom") r = await act(() => state.api("client.calendar", { client_id: id, provider: "calcom", calcom_event_type_id: f.calcom_event_type_id }), "Booking from Cal.com. Paste the Cal.com lines on the right.");
   if (r) await reload();
 });
@@ -536,12 +617,48 @@ document.addEventListener("click", async (ev) => {
     if (r) { delete state.cache[`setup:${id}`]; await reload(); }
     return;
   }
+  if (a.startsWith("list-")) { await listAction(a, id, b); return; }
   if (a === "remove-pit") { if (confirm("Remove this client's GoHighLevel token?") && await act(() => state.api("client.ghl_token_remove", { client_id: id }), "Token removed.")) await reload(); return; }
   if (a === "rotate") {
     if (!confirm("Make a new one? The old one stops working at once.")) return;
     if (await act(() => state.api("client.rotate", { client_id: id, which: b.dataset.which }), "Done. Copy the new lines.")) { delete state.cache[`setup:${id}`]; await reload(); }
   }
 });
+
+
+async function listAction(a, id, b) {
+  const c = state.data.clients.find((x) => x.id === where().id);
+  const refresh = () => c && loadLists(c, true);
+  if (a === "list-check") {
+    b.disabled = true; b.textContent = "Checking…";
+    const r = await act(() => state.api("lists.check", { list_id: id }), (x) => `Checked: ${x.list.counts.total} contacts, ${x.list.counts.eligible} get email.${x.still_to_write ? ` ${x.still_to_write} still to be written back to GoHighLevel within the hour.` : ""}`);
+    if (r) refresh(); else { b.disabled = false; b.textContent = "Check"; }
+    return;
+  }
+  if (a === "list-packet") {
+    const r = await act(() => state.api("lists.packet", { list_id: id }), "Downloaded. Send the file to Shinglebell for the lawyer. Nothing is sent until the lawyer signs off.");
+    if (r) {
+      const p = r.packet;
+      download(`shinglebell-list-${String(p.list.tag).replace(/[^a-z0-9-]/g, "-")}-${String(p.packet_sha256).slice(0, 12)}.txt`, packetText(p));
+      refresh();
+    }
+    return;
+  }
+  if (a === "list-start") {
+    if (!confirm("Start sending? Each day, up to the daily limit get the first email from the client's own sub-account. Each one is checked again first.")) return;
+    if (await act(() => state.api("lists.start", { list_id: id }), "Started. The first contacts go out from 9 a.m. the client's time.")) refresh();
+    return;
+  }
+  if (a === "list-stop") {
+    if (!confirm("Stop this list? Nobody else on it gets an email. People already sent finish their two emails; to stop those, remove them from SB 10 in GoHighLevel.")) return;
+    if (await act(() => state.api("lists.stop", { list_id: id }), "Stopped.")) refresh();
+    return;
+  }
+  if (a === "list-results") {
+    const r = await act(() => state.api("lists.results", { list_id: id }));
+    if (r && c) { state.cache[`list-results:${id}`] = r; paint("lists-panel", listsPanel(c)); }
+  }
+}
 
 // ---------- example mode ----------
 
@@ -557,8 +674,30 @@ function exampleApi() {
       { id: "c2", name: "Heat Co", trade: "hvac", timezone: "America/Chicago", retell_workspace_id: null, calendar_provider: "calcom", health: { retell_key: "missing", agents: {}, calendar: "incomplete", calendar_provider: "calcom" } },
     ],
   };
-  return async (action) => {
+  const day = (n) => new Date(now + n * 86400000).toISOString();
+  const lists = [
+    { id: "l1", client_id: "c1", name: "Old leads 2024-25", ghl_tag: "sb-list-2026-11", kind: "old_leads", region: "us", status: "sending", daily_cap: 50,
+      checked_at: day(-12), packet: "3f9a1c0b7e21", signed_off: true, signoff_at: day(-6), signoff_by: "Example Law PLLC", released_from: day(-4),
+      counts: { total: 412, eligible: 268, rows: { us_written_consent: 31, us_past_customer: 0, us_inquiry: 237, us_asked_not_to_contact: 19 },
+        excluded: { opted_out: 12, do_not_contact: 7, duplicate: 22, outside_region: 15, in_other_workflow: 9, no_origin: 41, no_date: 23, window_closed: 0, no_usable_channel: 15 } } },
+    { id: "l2", client_id: "c1", name: "Past customers", ghl_tag: "sb-list-customers", kind: "past_customers", region: "us", status: "waiting_signoff", daily_cap: 50,
+      checked_at: day(-1), packet: "a07c55e90d14", signed_off: false,
+      counts: { total: 96, eligible: 81, rows: { us_written_consent: 4, us_past_customer: 77, us_inquiry: 0, us_asked_not_to_contact: 3 },
+        excluded: { opted_out: 2, do_not_contact: 1, duplicate: 4, outside_region: 2, in_other_workflow: 1, no_origin: 0, no_date: 5, window_closed: 0, no_usable_channel: 0 } } },
+    { id: "l3", client_id: "c1", name: "Spring import", ghl_tag: "sb-list-2027-03", kind: "old_leads", region: "us", status: "draft", daily_cap: 25, counts: {} },
+  ];
+  return async (action, extra = {}) => {
     if (action === "overview") return data;
+    if (action === "lists.list") return { lists: lists.filter((l) => l.client_id === extra.client_id), can_start: true, can_edit: true };
+    if (action === "lists.results") return { list: lists[0], results: { released: 200, waiting: 68, excluded: 144, not_written_back: 0, emails_sent: 371, replies: 14, opt_outs: 3, booked: 6, jobs_won: 2, won_cents: 2890000, expected_finish: day(2).slice(0, 10) } };
+    if (action === "lists.packet") {
+      const l = lists.find((x) => x.id === extra.list_id);
+      return { packet: { packet_sha256: `${l.packet}${"0".repeat(52)}`, prepared_at: l.checked_at, client: "Frosty Air", trade: "hvac", list: { name: l.name, tag: l.ghl_tag, kind: l.kind, region: l.region },
+        rules: "followup-check 2026-12-10", phase: "Phase 1: email only. No texts, no calls of any kind.", daily_cap: l.daily_cap,
+        counts: { ...l.counts, channels: { email: l.counts.eligible, text: 0, none: l.counts.total - l.counts.eligible }, origins: { form: 200, phone_call: 68 }, consent: { ours: 31, imported: 0 } },
+        consent_samples: [{ text: "Example consent wording, as shown on the client's form.", source: "Shinglebell form", contacts: 31 }],
+        templates: [{ id: "RE1", version: "2026-12-10", source: "GHL snapshot SB 10 (followup/reactivation.md)", when: "Day 0", subject: "Checking in from [Brand]", body: "Example only." }] } };
+    }
     if (action === "client.setup") return { items: [
       { group: "Retell", label: "Webhook URL (each agent: Agent > Webhook)", value: "https://example.supabase.co/functions/v1/events-webhook/retell", secret: false },
       { group: "GoHighLevel custom values", label: "sb_ghl_secret", value: "example-not-a-real-secret", secret: true },

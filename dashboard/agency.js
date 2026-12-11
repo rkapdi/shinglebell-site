@@ -282,6 +282,13 @@ const AUDIT = {
   "ghl_app.connect_failed": "Connect GoHighLevel failed",
   "ghl_app.disconnected": "Disconnected GoHighLevel",
   "ghl_app.uninstalled": "The app was uninstalled in GoHighLevel",
+  "lists.created": "Made a follow-up list",
+  "lists.checked": "Checked a follow-up list",
+  "lists.check_failed": "A follow-up list check failed",
+  "lists.packet_downloaded": "Downloaded a list for the lawyer",
+  "lists.signed_off": "Shinglebell recorded the lawyer's sign-off",
+  "lists.started": "Started sending a follow-up list",
+  "lists.stopped": "Stopped a follow-up list",
 };
 
 export function auditText(e) {
@@ -405,4 +412,119 @@ export function billingSummary(b) {
     }),
     invoices: "Invoices come from Shinglebell (Sans fin Inc.) by email through Stripe.",
   };
+}
+
+// ---------- follow-up lists (phase 1: old lists by email) ----------
+
+export const LIST_KINDS = [["old_leads", "Old leads"], ["past_customers", "Past customers"]];
+export const LIST_REGIONS = [["us", "United States (US rules)"], ["canada", "Canada (CASL rules)"]];
+
+// The rows of followup/reactivation.md's two tables, in the same words.
+export const ROW_NAMES = {
+  us_written_consent: "Written consent",
+  us_past_customer: "Past customer, no written consent",
+  us_inquiry: "Inquiry or estimate, no written consent",
+  us_asked_not_to_contact: "Asked not to be contacted",
+  ca_express_consent: "Express consent",
+  ca_inquiry_6m: "Inquiry in the last 6 months",
+  ca_purchase_2y: "Purchase in the last 2 years",
+  ca_expired: "Older, no express consent",
+};
+
+export const REASON_NAMES = {
+  opted_out: "Opted out",
+  do_not_contact: "On the client's do-not-contact list",
+  duplicate: "Duplicate",
+  outside_region: "Outside the list's country (or a US territory, the Caribbean, Mexico), or no way to tell",
+  in_other_workflow: "Already in another follow-up",
+  no_origin: "Can't say where the contact came from",
+  no_date: "No usable date",
+  window_closed: "Time window has closed",
+  no_usable_channel: "No email address",
+};
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Where a list is, and what happens next, in plain words. */
+export function listStatus(l, canStart = false) {
+  const cap = `Up to ${l.daily_cap} a day.`;
+  switch (l.status) {
+    case "draft": return { tone: "hot", text: "Not checked yet", next: "Press Check. Nothing is sent." };
+    case "checked": return { tone: "hot", text: "Checked", next: "Press Download for the lawyer. Send the file to Shinglebell." };
+    case "waiting_signoff": return { tone: "hot", text: "Waiting for sign-off", next: "Shinglebell records the lawyer's sign-off. Nothing is sent before that." };
+    case "signed_off": return { tone: "good", text: "Signed off", next: canStart ? `Ready. Press Start to send. ${cap}` : "Ready. Only your agency's owner can press Start." };
+    case "sending": return { tone: "good", text: "Sending", next: `${cap} Each contact is checked again on the day it is sent.` };
+    case "done": return { tone: "", text: "Done", next: "Every contact who could be emailed has been sent." };
+    case "stopped": return { tone: "bad", text: "Stopped", next: "Nothing more goes out from this list." };
+    default: return { tone: "", text: l.status, next: "" };
+  }
+}
+
+/** The check's counts: rows, exclusions by reason, and what phase 1 sends. Empty until checked. */
+export function listCounts(l) {
+  const c = l.counts || {};
+  if (!c.total) return null;
+  const rows = Object.entries(c.rows || {}).filter(([, n]) => n > 0).map(([k, n]) => ({ label: ROW_NAMES[k] || k, n }));
+  const excluded = Object.entries(c.excluded || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ label: REASON_NAMES[k] || k, n }));
+  const none = c.total - (c.eligible || 0);
+  return {
+    summary: `${plural(c.total, "contact")}. ${c.eligible || 0} get email. ${none} get nothing.`,
+    rows,
+    excluded,
+    note: "Texts and calls aren't part of this phase.",
+  };
+}
+
+/** The results while sending and after, one line each. */
+export function listResultLines(r) {
+  if (!r) return [];
+  const money = (cents) => `$${(Number(cents) / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  return [
+    `${plural(r.released, "contact")} sent so far. ${r.waiting} waiting.`,
+    `${plural(r.emails_sent, "email")} sent. ${plural(r.replies, "reply", "replies")}. ${plural(r.opt_outs, "opt-out")}.`,
+    `${plural(r.booked, "inspection")} booked from this list. ${plural(r.jobs_won, "job")} won${r.jobs_won ? `, ${money(r.won_cents)}` : ""}.`,
+    ...(r.expected_finish ? [`Expected to finish around ${new Date(`${r.expected_finish}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}.`] : []),
+    ...(r.not_written_back ? [`${plural(r.not_written_back, "contact")} still to be written back to GoHighLevel. That happens within the hour.`] : []),
+  ];
+}
+
+/** The lawyer's file (lists.packet), as plain text. Counts and wording only: no person in it. */
+export function packetText(p) {
+  const c = p.counts || {};
+  const region = p.list.region === "canada" ? "Canada (CASL table)" : "United States (US table)";
+  const kind = (LIST_KINDS.find(([k]) => k === p.list.kind) || [, p.list.kind])[1];
+  const line = (label, n) => `- ${label}: ${n}`;
+  const out = [
+    `Shinglebell follow-up list: for the lawyer's review`,
+    ``,
+    `Packet: ${p.packet_sha256}`,
+    `Client: ${p.client}${p.trade ? ` (${p.trade})` : ""}`,
+    `List: ${p.list.name} (tag ${p.list.tag}), ${kind}, ${region}`,
+    `Checked: ${p.prepared_at ? new Date(p.prepared_at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "not yet"}`,
+    `Rules: ${p.rules}. ${p.phase}`,
+    `Pace: at most ${p.daily_cap} contacts a day, each checked again on the day.`,
+    ``,
+    `Contacts: ${c.total}. Email: ${c.channels?.email ?? 0}. Text: ${c.channels?.text ?? 0}. Nothing: ${c.channels?.none ?? 0}.`,
+    ``,
+    `Rows (followup/reactivation.md):`,
+    ...Object.entries(c.rows || {}).map(([k, n]) => line(ROW_NAMES[k] || k, n)),
+    ``,
+    `Left out, by reason (they get nothing):`,
+    ...Object.entries(c.excluded || {}).map(([k, n]) => line(REASON_NAMES[k] || k, n)),
+    ``,
+    `Where the contacts who get email came from:`,
+    ...(Object.entries(c.origins || {}).length ? Object.entries(c.origins).map(([k, n]) => line(k.replace(/_/g, " "), n)) : ["- none"]),
+    ``,
+    `Consent on file (contacts who get email): from Shinglebell's own form ${c.consent?.ours ?? 0}, imported by the client ${c.consent?.imported ?? 0}.`,
+    ``,
+    `Consent wording used (phone numbers and emails masked):`,
+    ...((p.consent_samples || []).length ? p.consent_samples.map((s, i) => `${i + 1}. "${s.text}" (${s.source}; ${plural(s.contacts, "contact")})`) : ["- none"]),
+    ``,
+    `Templates (phase 1 is email only):`,
+  ];
+  for (const t of p.templates || []) {
+    out.push(``, `${t.id}, version ${t.version} (${t.source}), ${t.when}`, `Subject: ${t.subject}`, ``, t.body);
+  }
+  out.push(``, `To sign off, reply to Shinglebell in writing quoting the packet line above.`);
+  return out.join("\n");
 }
